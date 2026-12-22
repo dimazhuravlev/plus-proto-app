@@ -25,9 +25,6 @@ final class CollectionTabPeek {
 
     /// Что показано сейчас. `nil` — на табе тайл с сердцем.
     private(set) var item: CollectionItem?
-    /// Последняя показанная сущность — остаётся и после ухода пика: уходящая обложка
-    /// гаснет вместе со своей картинкой, а не пустой формой.
-    private(set) var displayed: CollectionItem?
 
     /// Новый показ и таймер снимают старый: закрыть пик может только последний.
     @ObservationIgnored private var token = 0
@@ -72,9 +69,9 @@ final class CollectionTabPeek {
                 self.item = nil
                 return
             }
-            self.displayed = item
             self.item = item
-            try? await Task.sleep(for: CollectionTabPeekConfig.hold)
+            // Отсчёт — с появления обложки: до него с таба ещё уходит сердце.
+            try? await Task.sleep(for: CollectionTabPeekConfig.hold + .seconds(TabBarMotion.peekHandoff))
             guard self.token == mine else { return }
             self.item = nil
         }

@@ -156,6 +156,13 @@ struct LiquidTabBar: UIViewRepresentable {
     let labelsHidden: Bool
     /// На «Моём» показана обложка добавленного (`CollectionTabPeek`).
     let isPeeking: Bool
+    /// Таббар погашен — открыт поиск. Прозрачность и касания выключаем сами, а не
+    /// `.opacity` и `.allowsHitTesting` снаружи: под ними SwiftUI перекладывает UIKit-вью
+    /// в промежуточный контейнер, а на возврате из поиска — обратно, и всё это внутри
+    /// `UIView.animate` ухода клавиатуры (`KeyboardObserver.dismissSmoothly`). Место в
+    /// контейнере и место на экране — разные числа (12 и 790), и таббар летел сверху вниз
+    /// через весь экран (правка пользователя 2026-12-22).
+    let isHidden: Bool
     let onSelect: (AppTab) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -169,6 +176,10 @@ struct LiquidTabBar: UIViewRepresentable {
         view.onSelect = onSelect
         view.reduceMotion = reduceMotion
         view.update(activeTab: activeTab, labelsHidden: labelsHidden, isPeeking: isPeeking)
+        view.isUserInteractionEnabled = !isHidden
+        let alpha: CGFloat = isHidden ? 0 : 1
+        // Кривой, что пришла с транзакцией, — той же, что едет бар.
+        if view.alpha != alpha { context.animate { view.alpha = alpha } }
     }
 }
 
@@ -254,7 +265,14 @@ final class LiquidTabBarUIView: UIView {
         }
         if isPeeking != self.isPeeking {
             self.isPeeking = isPeeking
-            UIView.animate(withDuration: LiquidTabMotion.crossfade, delay: 0, options: .beginFromCurrentState) {
+            // В такт обложке (`TabPeekSwap`): плитка уходит вместе с сердцем, до неё,
+            // и возвращается с ним же, после.
+            UIView.animate(
+                withDuration: isPeeking ? TabBarMotion.peekHide : TabBarMotion.peekShow,
+                delay: isPeeking ? 0 : TabBarMotion.peekHandoff,
+                options: [isPeeking ? .curveEaseInOut : .curveEaseOut, .beginFromCurrentState, .allowUserInteraction]
+            ) {
+                self.resizeLens()
                 self.updateLensVisibility()
                 self.placeLens()
             }
@@ -268,7 +286,11 @@ final class LiquidTabBarUIView: UIView {
 
     private func resizeLens() {
         guard let lens, let labelsHidden else { return }
-        let scale = lens.isLifted ? LiquidTabGeometry.liftScale : 1
+        let scale: CGFloat = if isLensHidden {
+            reduceMotion ? 1 : TabBarMotion.peekHiddenScale
+        } else {
+            lens.isLifted ? LiquidTabGeometry.liftScale : 1
+        }
         let side = LiquidTabGeometry.side(labelsHidden: labelsHidden) * scale
         followLensEdge()
         lens.resize(
@@ -286,7 +308,7 @@ final class LiquidTabBarUIView: UIView {
             // отодвигаем его к центру и уменьшаем до размера покоя.
             let progress = LiquidTabGeometry.glyphProgress(of: glyph.tab, lensX: lensX)
             let shift = LiquidTabGeometry.glyphShift(of: glyph.tab, labelsHidden: labelsHidden)
-            // Обложка добавленного на «Моём» — всегда в габаритах плитки, её не уменьшаем.
+            // Обложка добавленного на «Моём» — своего размера и под линзой, её не уменьшаем.
             let isCover = isPeeking && glyph.tab == .collection
             let scale = isCover ? 1 : LiquidTabGeometry.glyphScale(progress: progress)
             // Масштаб — от центра вью, а глиф в стороне от него: сдвиг это учитывает.
@@ -311,9 +333,12 @@ final class LiquidTabBarUIView: UIView {
 
     /// На активном «Моём» обложка добавленного встаёт вместо плитки, а не поверх неё, —
     /// как в ряду с плитками. Стекло в полёте остаётся и гаснет уже на посадке.
+    private var isLensHidden: Bool {
+        isPeeking && activeTab == .collection && lens?.isLifted == false
+    }
+
     private func updateLensVisibility() {
-        guard let lens else { return }
-        lens.alpha = isPeeking && activeTab == .collection && !lens.isLifted ? 0 : 1
+        lens?.alpha = isLensHidden ? 0 : 1
     }
 
     /// Белая подпись — у таба под линзой.
@@ -467,6 +492,14 @@ final class LiquidTabBarUIView: UIView {
 
     // MARK: Отладка
 
+    /// `-debugLiquidDump 1` — в консоль дерево слоёв линзы в покое и поднятой.
+    private func debugDump(_ title: String) {
+        #if DEBUG
+        guard UserDefaults.standard.bool(forKey: "debugLiquidDump"), let lens else { return }
+        print("LIQUID \(title) iOS \(UIDevice.current.systemVersion)\n\(lens.debugTree)\nLIQUID END")
+        #endif
+    }
+
     /// `-debugLiquidDrag 1` — через 2 с палец «берёт» активный таб, медленно ведёт линзу до
     /// последнего, держит секунду и отпускает: перетаскивание из шелла не воспроизвести.
     private func startDebugDrag() {
@@ -475,6 +508,7 @@ final class LiquidTabBarUIView: UIView {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(2))
             guard let self, window != nil else { return }
+            debugDump("покой до подъёма")
             let from = LiquidTabGeometry.center(of: activeTab)
             let to = LiquidTabGeometry.center(of: .collection)
             begin(at: from)
@@ -486,7 +520,10 @@ final class LiquidTabBarUIView: UIView {
                 try? await Task.sleep(for: .milliseconds(8))
             }
             try? await Task.sleep(for: .seconds(1))
+            debugDump("поднята")
             end()
+            try? await Task.sleep(for: .seconds(2))
+            debugDump("покой после посадки")
         }
         #endif
     }
@@ -542,12 +579,11 @@ private struct LiquidTileGlyph: View {
         let scale = TabStyleDebug.tileScale(labelsHidden: labelsHidden)
         let side = LiquidTabGeometry.side(labelsHidden: labelsHidden)
         let origin = LiquidTabGeometry.glyphOrigin(of: tab)
-        TabPeekSwap(tab: tab, side: side) { glyphBlur in
+        TabPeekSwap(tab: tab, side: side) {
             TabGlyph(
                 tab: tab, isActive: true, whiteActive: true,
                 scale: scale * LiquidTabGeometry.opticalScale(of: tab)
             )
-                .blur(radius: glyphBlur)
                 .offset(x: origin.x * scale, y: origin.y * scale)
                 .frame(width: side, height: side, alignment: .topLeading)
         }
@@ -596,13 +632,12 @@ private struct LiquidTabRow: View {
     @ViewBuilder
     private func icon(_ tab: AppTab, side: CGFloat) -> some View {
         if part == .icons {
-            TabPeekSwap(tab: tab, side: side) { glyphBlur in
+            TabPeekSwap(tab: tab, side: side) {
                 TabGlyph(
                     tab: tab, isActive: false, whiteActive: false,
                     scale: TabStyleDebug.tileScale(labelsHidden: labelsHidden)
                         * LiquidTabGeometry.restGlyphScale * LiquidTabGeometry.opticalScale(of: tab)
                 )
-                .blur(radius: glyphBlur)
                 .frame(width: side, height: side)
             }
         }
