@@ -130,13 +130,11 @@ struct BottomChrome: View {
             // под той же единственной анимацией, что и ширины зон и уезд плеера.
             ActionBarView(raise: raise)
 
-            TabBarView()
-                .opacity(isTabBarHidden ? 0 : 1)
+            TabBarView(isHidden: isTabBarHidden)
                 .offset(y: isTabBarHidden ? BottomChromeMotion.tabBarHideOffset : 0)
                 // Той же кривой, что едет бар: таббар уходит, пока бар опускается
                 // на его место, и возвращается, пока бар поднимается обратно.
                 .animation(keyboard.motion ?? ActionBarMotion.morph, value: isTabBarHidden)
-                .allowsHitTesting(!actionBar.isSearchFocused && !isTabBarHidden)
         }
         // Стопка плееров (`PlayerStackOverlay`) — подложкой от верхней кромки бара: веер
         // выезжает из-за текущего плеера, а не поверх него.

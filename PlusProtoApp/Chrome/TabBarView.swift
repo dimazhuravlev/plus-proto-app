@@ -48,14 +48,27 @@ enum TabBarMotion {
     /// с табом за 0.26s: старое свечение не должно висеть, пока загорается новое.
     static let glowAppear: Animation = .smooth(duration: 0.6)
 
-    /// Смена тайла «Моего» на обложку добавленного и обратно. Тот же кросс-поп, что у иконок
-    /// (`ActionBarMotion.iconSwap`), но спокойнее: меняется вся плитка, а не глиф внутри неё,
-    /// и на глубине 0.4 с отскоком иконок она прыгала бы.
-    static let peekSwap: Animation = .spring(response: 0.35, dampingFraction: 0.75)
-    static let peekSwapScale: CGFloat = 0.7
-    /// Уходящее и приходящее в середине смены полупрозрачны оба, и сердце читалось сквозь
-    /// обложку — блюр растворяет одно в другом. Стекло тайла не блюрим: под ним живой фон.
-    static let peekSwapBlur: CGFloat = 6
+    /// Смена «Моего» на обложку добавленного и обратно — по очереди: одно гаснет, сжимаясь,
+    /// затем другое проявляется, вырастая (правка пользователя 2026-12-22). Прежде обе стороны
+    /// менялись разом, растворяясь блюром.
+    /// Всё вместе на пятую часть быстрее первого варианта (правка пользователя того же дня).
+    static let peekHide: TimeInterval = 0.2
+    /// Приход второй стороны: к этому моменту от первой осталось меньше десятой, и паузы
+    /// с пустым местом между ними нет.
+    static let peekHandoff: TimeInterval = 0.16
+    static let peekShow: TimeInterval = 0.24
+    /// Насколько сжата спрятанная сторона.
+    static let peekHiddenScale: CGFloat = 0.6
+    /// Обложка стоит под лёгким наклоном: вырастая, поворачивается к нему из прямой той же
+    /// пружиной, уходя — выпрямляется (правка пользователя 2026-12-22).
+    static let peekCoverTilt: Angle = .degrees(-8)
+
+    static let peekHiding: Animation = .easeInOut(duration: peekHide)
+    static let peekShowing: Animation = .easeOut(duration: peekShow).delay(peekHandoff)
+    /// Обложка вырастает с лёгкой пружинкой, проскакивая свой размер на 4 %; проявляется
+    /// раньше, чем доросла, — пружина видна целиком.
+    static let peekCoverGrowing: Animation = .spring(duration: 0.36, bounce: 0.4).delay(peekHandoff)
+    static let peekCoverAppearing: Animation = .easeOut(duration: 0.16).delay(peekHandoff)
 
     /// Хаптика тапа по табу — soft, как шаг карусели «Главной» (правка пользователя
     /// 2026-12-22: medium из MusicPlayer был тяжёлым).
@@ -96,6 +109,9 @@ private enum TabBarGeometry {
     /// - `2560:28006` Collection-artist — 24×24, круг (радиус 1000);
     /// - `2560:28002` Collection-book — 20×28, радиус 3 только справа (корешок слева прямой);
     /// - `2560:28004` Collection-movie — 20×28, радиус 3.
+    /// Обложка — в долях стороны тайла: во весь тайл она была вдвое крупнее сердца, на месте
+    /// которого встаёт (правка пользователя 2026-12-22).
+    static let peekCoverShare: CGFloat = 0.75
     static let peekSquareRadius: CGFloat = 3.0 / 24
     static let peekPosterRadius: CGFloat = 3.0 / 28
     static let peekPosterAspect: CGFloat = 20.0 / 28
@@ -178,6 +194,10 @@ private extension EdgeInsets {
 /// Ряд табов: 5 кнопок 60×62, поля 24, padding-top 4, распределение space-between
 /// (figma-tabbar §2).
 struct TabBarView: View {
+    /// Таббар погашен и не ловит касаний — открыт поиск. Кривую даёт хозяин (`BottomChrome`),
+    /// а прозрачность и касания — здесь: ряду с линзой их нельзя вешать снаружи
+    /// (`LiquidTabBar.isHidden`).
+    let isHidden: Bool
     @Environment(AppNavigationState.self) private var navigation
     @Environment(SearchState.self) private var search
     /// Чей это таббар: корня или экрана слоя фильма (`SearchNavigationSync`).
@@ -193,7 +213,7 @@ struct TabBarView: View {
             .overlay(alignment: .top) {
                 LiquidTabBar(
                     activeTab: navigation.activeTab, labelsHidden: labelsHidden,
-                    isPeeking: CollectionTabPeek.shared.item != nil, onSelect: select
+                    isPeeking: CollectionTabPeek.shared.item != nil, isHidden: isHidden, onSelect: select
                 )
                 .frame(width: PlusMetrics.screenWidth, height: LiquidTabBar.height)
                 .offset(y: -PlusChromeMetrics.actionBarToTabsGap)
@@ -207,6 +227,7 @@ struct TabBarView: View {
                     }
                 }
             }
+            .accessibilityHidden(isHidden)
     }
 
     @ViewBuilder
@@ -215,6 +236,8 @@ struct TabBarView: View {
             liquidRow
         } else {
             tiles
+                .opacity(isHidden ? 0 : 1)
+                .allowsHitTesting(!isHidden)
         }
     }
 
@@ -253,6 +276,7 @@ struct TabBarView: View {
                 .onTapGesture {}
                 .padding(.top, -PlusChromeMetrics.actionBarToTabsGap)
                 .padding(.bottom, -PlusChromeMetrics.chromeBottom)
+                .allowsHitTesting(!isHidden)
         }
         .task { await debugTapCycle() }
         #if DEBUG
@@ -394,9 +418,7 @@ private struct TabBarItem: View {
 
     var body: some View {
         VStack(spacing: PlusMetrics.tabIconLabelGap) {
-            TabPeekSwap(tab: tab, side: PlusMetrics.tabIconTile * tileScale) { glyphBlur in
-                tile(glyphBlur: glyphBlur)
-            }
+            TabPeekSwap(tab: tab, side: PlusMetrics.tabIconTile * tileScale) { tile }
             if !labelsHidden {
                 Text(tab.title)
                     .plusText(.textXS, .medium)
@@ -414,7 +436,7 @@ private struct TabBarItem: View {
         .animation(TabBarMotion.activation, value: isActive)
     }
 
-    private func tile(glyphBlur: CGFloat) -> some View {
+    private var tile: some View {
         let side = PlusMetrics.tabIconTile * tileScale
         let radius = PlusRadius.iconTile * tileScale
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -429,7 +451,6 @@ private struct TabBarItem: View {
                     TabGlyph(tab: tab, isActive: true, whiteActive: whiteActive, scale: tileScale)
                         .opacity(isActive ? 1 : 0)
                 }
-                .blur(radius: glyphBlur)
                 .offset(x: origin.x * tileScale, y: origin.y * tileScale)
         }
         .frame(width: side, height: side)
@@ -508,13 +529,12 @@ struct TabGlyph: View {
 }
 
 /// Иконка таба, а на «Моём» после добавления — обложка вместо неё: иконка (у плитки —
-/// со стеклом) уходит целиком, обложка встаёт в те же габариты, через 2 с всё возвращается.
+/// со стеклом) уходит целиком, затем на её месте вырастает обложка, через 2 с — обратно.
 struct TabPeekSwap<Icon: View>: View {
     let tab: AppTab
-    /// Сторона иконки — её же занимает обложка.
+    /// Сторона иконки, от неё считается обложка.
     let side: CGFloat
-    /// Аргумент — блюр глифа в этот момент смены.
-    @ViewBuilder let icon: (CGFloat) -> Icon
+    @ViewBuilder let icon: Icon
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -524,74 +544,69 @@ struct TabPeekSwap<Icon: View>: View {
         if tab == .collection {
             swap
         } else {
-            icon(0)
+            icon
         }
     }
 
     private var swap: some View {
-        let peekItem = CollectionTabPeek.shared.item
-        let peeking = peekItem != nil
-        // Reduce Motion — только прозрачность.
-        let animation: Animation = reduceMotion ? .easeInOut(duration: 0.2) : TabBarMotion.peekSwap
-        let hiddenScale: CGFloat = reduceMotion ? 1 : TabBarMotion.peekSwapScale
-        let hiddenBlur: CGFloat = reduceMotion ? 0 : TabBarMotion.peekSwapBlur
-        return icon(peeking ? hiddenBlur : 0)
-            .opacity(peeking ? 0 : 1)
-            .scaleEffect(peeking ? hiddenScale : 1)
+        let item = CollectionTabPeek.shared.item
+        let isPeeking = item != nil
+        // Reduce Motion — только прозрачность: обложка сразу под своим наклоном.
+        let hiddenScale: CGFloat = reduceMotion ? 1 : TabBarMotion.peekHiddenScale
+        return icon
+            .opacity(isPeeking ? 0 : 1)
+            .scaleEffect(isPeeking ? hiddenScale : 1)
+            .animation(isPeeking ? TabBarMotion.peekHiding : TabBarMotion.peekShowing, value: isPeeking)
             .overlay {
-                // Анимация — на контейнере, снаружи вставки/смены обложки: её транзакция
-                // и ведёт переход кроссфейда.
                 ZStack {
-                    if let shown = CollectionTabPeek.shared.displayed {
-                        CollectionPeekCover(
-                            item: shown, isShown: peeking, side: side,
-                            hiddenScale: hiddenScale, hiddenBlur: hiddenBlur
-                        )
+                    if let item {
+                        CollectionPeekCover(item: item, side: side * TabBarGeometry.peekCoverShare)
+                            .rotationEffect(TabBarMotion.peekCoverTilt)
+                            .transition(coverTransition)
+                            // После `.transition`: новая сущность на той же обложке — тоже
+                            // по очереди, прежняя уходит, затем вырастает следующая.
+                            .id(item.id)
                     }
                 }
+                // Кривые — у самого перехода, здесь только повод его запустить.
+                .animation(TabBarMotion.peekHiding, value: item?.id)
             }
-            .animation(animation, value: peekItem?.id)
+    }
+
+    private var coverTransition: AnyTransition {
+        // Поза показа — нейтральная, а сам наклон стоит на обложке: у асимметричного перехода
+        // в покое действуют обе половины, и наклон в позе удвоился бы.
+        let shown = PeekCoverPose(scale: 1, tilt: .zero)
+        let hidden = reduceMotion ? shown : PeekCoverPose(
+            scale: TabBarMotion.peekHiddenScale, tilt: -TabBarMotion.peekCoverTilt
+        )
+        let pose = AnyTransition.modifier(active: hidden, identity: shown)
+        return .asymmetric(
+            insertion: .opacity.animation(TabBarMotion.peekCoverAppearing)
+                .combined(with: pose.animation(TabBarMotion.peekCoverGrowing)),
+            removal: .opacity.combined(with: pose).animation(TabBarMotion.peekHiding)
+        )
     }
 }
 
-/// Обложка добавленного на месте тайла «Моё»: форма по виду сущности, габарит — тайла
-/// (константы и ноды — в `TabBarGeometry`). Смена сущности (`.id`) — кроссфейд двух обложек
-/// тем же попом, что тайл ↔ обложка; гаснет она так же, не снимаясь с экрана.
+/// Размер и наклон обложки на «Моём» — одним движением.
+private struct PeekCoverPose: ViewModifier {
+    let scale: CGFloat
+    let tilt: Angle
+
+    func body(content: Content) -> some View {
+        content.rotationEffect(tilt).scaleEffect(scale)
+    }
+}
+
+/// Обложка добавленного на месте тайла «Моё»: форма по виду сущности, габарит — от тайла
+/// (константы и ноды — в `TabBarGeometry`).
 private struct CollectionPeekCover: View {
     let item: CollectionItem
-    let isShown: Bool
-    /// Сторона тайла: без подписей он крупнее, и обложка вместе с ним.
+    /// Сторона квадратной обложки и высота постера.
     let side: CGFloat
-    let hiddenScale: CGFloat
-    let hiddenBlur: CGFloat
 
-    var body: some View {
-        artwork
-            .modifier(presence(isShown))
-            // Первая обложка вставляется уже показанной — тем же видом, что гаснет.
-            .transition(.modifier(active: presence(false), identity: presence(true)))
-            // После `.transition`: смена `id` снимает старую обложку и вставляет новую
-            // по этому переходу.
-            .id(item.id)
-    }
-
-    private func presence(_ isShown: Bool) -> Presence {
-        Presence(isShown: isShown, hiddenScale: hiddenScale, hiddenBlur: hiddenBlur)
-    }
-
-    /// Обложка показана или спрятана: утоплена, размыта и прозрачна.
-    private struct Presence: ViewModifier {
-        let isShown: Bool
-        let hiddenScale: CGFloat
-        let hiddenBlur: CGFloat
-
-        func body(content: Content) -> some View {
-            content
-                .blur(radius: isShown ? 0 : hiddenBlur)
-                .opacity(isShown ? 1 : 0)
-                .scaleEffect(isShown ? 1 : hiddenScale)
-        }
-    }
+    var body: some View { artwork }
 
     @ViewBuilder
     private var artwork: some View {

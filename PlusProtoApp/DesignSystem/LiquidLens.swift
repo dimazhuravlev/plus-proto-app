@@ -44,7 +44,7 @@ final class LiquidLens {
         for part in [view, punchout] { part.bounds.size = size }
         border.frame = view.bounds
         for part in [punchout, border] { part.layer.cornerRadius = cornerRadius }
-        round(view, .corners(radius: .fixed(cornerRadius)))
+        round(.corners(radius: .fixed(cornerRadius)))
     }
 
     var alpha: CGFloat = 1 {
@@ -52,12 +52,39 @@ final class LiquidLens {
     }
 
     /// Родная линза — капсула: капсулой настроены все её слои (покой, стекло, преломление,
-    /// кромка), у каждого `cornerRadius` не число. Скругление ставится каждому такому слою —
-    /// одному корню мало, остальные остались бы капсулой. Прямые слои-обёртки (0) не трогаем.
-    private func round(_ part: UIView, _ corners: UICornerConfiguration) {
-        if part.layer.cornerRadius != 0 { part.cornerConfiguration = corners }
-        for child in part.subviews where child !== border { round(child, corners) }
+    /// кромка, срез содержимого). Скругление ставится каждому такому слою — одному корню мало,
+    /// остальные остались бы капсулой. Прямые слои-обёртки не трогаем.
+    ///
+    /// Форму узнаём по `cornerConfiguration`, а не по одному `layer.cornerRadius`: iOS 26 пишет
+    /// в слой набор радиусов, и он читается как «не число», а iOS 27 — обычное число, у ещё
+    /// не разложенной капсулы это 0. На iPhone 17 Pro с iOS 27.2.1 линза так оставалась кругом
+    /// с квадратным бордером (2026-12-22). Главные части берём ещё и по именам: где они лежат
+    /// в иерархии, решает система, под корнем их может и не быть.
+    private func round(_ corners: UICornerConfiguration) {
+        for part in [view] + Self.shapedParts.compactMap(part(named:)) {
+            part.cornerConfiguration = corners
+            roundChildren(of: part, corners)
+        }
+        if let wrapper = part(named: "contentWrapper") { roundChildren(of: wrapper, corners) }
     }
+
+    private func roundChildren(of part: UIView, _ corners: UICornerConfiguration) {
+        for child in part.subviews where child !== border {
+            if child.cornerConfiguration != Self.unspecifiedCorners || child.layer.cornerRadius != 0 {
+                child.cornerConfiguration = corners
+            }
+            roundChildren(of: child, corners)
+        }
+    }
+
+    private static let shapedParts = ["restingBackground", "glass", "belowGlassWarpBackdrop"]
+
+    private func part(named key: String) -> UIView? {
+        guard view.responds(to: NSSelectorFromString(key)) else { return nil }
+        return view.value(forKey: key) as? UIView
+    }
+
+    private static let unspecifiedCorners = UIView().cornerConfiguration
 
     private static let className = "_UILiquidLensView"
     private static let liftSelector = NSSelectorFromString("setLifted:animated:alongsideAnimations:completion:")
@@ -108,6 +135,27 @@ final class LiquidLens {
         ) -> Void
         unsafeBitCast(method, to: Function.self)(view, Self.liftSelector, lifted, animated, nil, nil)
     }
+
+    #if DEBUG
+    /// Слои линзы со скруглениями — для `-debugLiquidDump`: устройство линзы своё у каждой iOS.
+    var debugTree: String {
+        func describe(_ part: UIView, _ depth: Int) -> String {
+            let name = String(describing: type(of: part))
+            let layer = part.layer
+            let line = String(repeating: "  ", count: depth) + "\(name) \(part.frame.integral)"
+                + " layer \(layer.cornerRadius) effective \(part.effectiveRadius(corner: .topLeft))"
+                + " clips \(part.clipsToBounds) alpha \(part.alpha) \(part.cornerConfiguration)"
+            return ([line] + part.subviews.map { describe($0, depth + 1) }).joined(separator: "\n")
+        }
+        // Части по именам — с тем, где они лежат: на другой iOS это может быть не линза.
+        let parts = (Self.shapedParts + ["contentWrapper"]).map { key -> String in
+            guard let part = part(named: key) else { return "\(key): нет" }
+            let place = part.isDescendant(of: view) ? "в линзе" : "вне линзы, в \(type(of: part.superview))"
+            return "\(key): \(place)\n\(describe(part, 1))"
+        }
+        return ([describe(view, 0)] + parts).joined(separator: "\n")
+    }
+    #endif
 
     private func set(_ value: Any?, _ key: String) {
         let setter = "set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
