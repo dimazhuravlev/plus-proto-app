@@ -53,9 +53,8 @@ enum SearchStationCopy {
 
 /// Кнопка станции — одна на карточку сетки и строку таба. Своего экрана у станции нет:
 /// тап включает её волну, выдача остаётся на месте; повторный — пауза и снова запуск,
-/// как у станции промо. На запуске по обложке идёт волна от пальца (`LiftWave`), дальше
-/// обложка плывёт, пока станция играет (`StationFlow`, правка пользователя 2026-12-22).
-/// Подпись стоит.
+/// как у станции промо. На запуске по обложке один раз идёт волна от пальца (`LiftWave`),
+/// дальше обложка неподвижна; подпись стоит всегда.
 private struct SearchStationButton<Style: ButtonStyle, Label: View>: View {
     let station: VibePromoStation
     let coverSize: CGFloat
@@ -139,9 +138,6 @@ private struct SearchStationCover: View {
     let size: CGFloat
     let pulse: PromoPetalWave<String>.Pulse?
 
-    @Environment(ActionBarState.self) private var actionBar
-    @State private var isOnScreen = true
-
     /// Свечение — эллипс `blur bg` — в долях обложки макета (109).
     private enum Layout {
         static let glow: CGFloat = 56.0 / 109
@@ -156,7 +152,6 @@ private struct SearchStationCover: View {
         let outset = size * Layout.glowOutset
         PromoStationArtwork(station: station, size: size)
             .background { glow(outset: outset) }
-            .modifier(StationFlow(isActive: isPlaying && isSeen, side: size, outset: outset))
             .modifier(LiftWave(
                 trigger: pulse?.trigger ?? 0,
                 origin: pulse?.origin ?? .zero,
@@ -164,18 +159,8 @@ private struct SearchStationCover: View {
                 overflow: EdgeInsets(top: outset, leading: outset, bottom: outset, trailing: outset),
                 scale: size / PromoStationArtwork.base
             ))
-            .onScrollVisibilityChange(threshold: 0.01) { isOnScreen = $0 }
             .accessibilityHidden(true)
     }
-
-    /// Играет именно эта станция — откуда бы её ни включили.
-    private var isPlaying: Bool {
-        actionBar.isMusicPlaying && actionBar.music?.vibeStation?.id == station.id
-    }
-
-    /// Уехала из ленты или под плеером (музыка ложится поверх, экран не уходит) — кадры
-    /// не тратим.
-    private var isSeen: Bool { isOnScreen && actionBar.contentPlayer == nil }
 
     /// Сведено в растр: блюр не пересчитывается на кадрах скролла.
     private func glow(outset: CGFloat) -> some View {

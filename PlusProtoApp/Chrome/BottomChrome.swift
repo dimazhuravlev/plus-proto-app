@@ -27,9 +27,17 @@ enum PlusChromeMetrics {
         PlusMetrics.actionBarHeight + actionBarToTabsGap + tabsRowHeight - chromeDrop
     }
 
-    /// Радиус прогрессивного блюра под нижним хромом — общий у таббара и панели кнопок
-    /// карточки тайтла. В Figma слой блюра есть, но выставлен в 0; прежняя десятка была
-    /// взята из `BottomBarV2` MusicPlayer, 8 — правка пользователя 2026-08-25.
+    /// Прогрессивный блюр под таббаром и action bar: 12 у низа экрана, 0 на высоте
+    /// `tabBarBlurHeight` — правка пользователя 2026-12-22, прежде 8 и до середины
+    /// action bar. В Figma слой блюра есть, но выставлен в 0.
+    static let tabBarBlurRadius: CGFloat = 12
+
+    /// Высота этого блюра от низа экрана (правка пользователя 2026-12-22) — на 10 выше
+    /// затемнения (`PlusMetrics.bottomUnderlayHeight`).
+    static let tabBarBlurHeight: CGFloat = 150
+
+    /// Тот же блюр в поиске и под панелью кнопок карточки тайтла — 8 (правка пользователя
+    /// 2026-08-25).
     static let underlayBlurRadius: CGFloat = 8
 
     /// Отступ от клавиатуры до низа action bar при фокусе поиска (`2021:11248`).
@@ -42,18 +50,18 @@ enum PlusChromeMetrics {
         tabsRowHeight + actionBarToTabsGap
     }
 
-    /// Высота слоя блюра — **ниже градиента**: размытие должно начинаться примерно
-    /// с середины action bar, иначе лента мылится ещё до того, как заедет под хром.
-    /// Считается от физического низа: низ хрома + ряд табов + зазор + половина бара.
-    static var underlayBlurHeight: CGFloat {
-        chromeBottom + tabsRowHeight + actionBarToTabsGap + PlusMetrics.actionBarHeight / 2
-    }
-
     /// Блюр в поиске — по верхней кромке поля, опущенного на место таббара (правка
     /// пользователя 2026-10-05): обычная высота считана от бара над таббаром, и в выдаче
     /// мылила полосу в 40 pt над полем.
     static var searchUnderlayBlurHeight: CGFloat {
         chromeBottom + PlusMetrics.actionBarHeight
+    }
+
+    /// Насколько слой блюра в поиске уходит за нижний край экрана. Радиус у живого слоя не
+    /// меняется, он нарастает книзу до `tabBarBlurRadius`; с этим запасом у кромки экрана
+    /// приходится ровно `underlayBlurRadius`, и смена режима — только высота и сдвиг.
+    static var searchUnderlayBlurOverhang: CGFloat {
+        searchUnderlayBlurHeight * (tabBarBlurRadius / underlayBlurRadius - 1)
     }
 
     /// Нижняя безопасная зона — блюр отмеряется от физического низа экрана,
@@ -243,19 +251,20 @@ struct TabBarUnderlay: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             VariableBlurView(
-                maxBlurRadius: PlusChromeMetrics.underlayBlurRadius,
+                maxBlurRadius: PlusChromeMetrics.tabBarBlurRadius,
                 direction: .blurredBottomClearTop
             )
             .frame(height: isSearchMode
-                ? PlusChromeMetrics.searchUnderlayBlurHeight
-                : PlusChromeMetrics.underlayBlurHeight)
+                ? PlusChromeMetrics.searchUnderlayBlurHeight + PlusChromeMetrics.searchUnderlayBlurOverhang
+                : PlusChromeMetrics.tabBarBlurHeight)
+            .padding(.bottom, isSearchMode ? -PlusChromeMetrics.searchUnderlayBlurOverhang : 0)
             // Той же кривой, что едет бар и уходит таббар.
             .animation(keyboard.motion ?? ActionBarMotion.morph, value: isSearchMode)
 
             PlusGradient.tabBarUnderlay
                 .frame(height: PlusMetrics.bottomUnderlayHeight)
                 // В поиске затемнение под баром — как тень сверху у навигации витрин: те же
-                // 16 стопов, пик 50 % вместо 90 (правка пользователя 2026-10-31: «слишком
+                // 16 стопов, пик 50 % вместо 80 (правка пользователя 2026-10-31: «слишком
                 // тёмный, сильно отличается от верхнего»). Высота прежняя. Стопы — доли пика,
                 // поэтому прозрачность слоя даёт ровно такой градиент и анимируется вместе
                 // с блюром той же кривой.
