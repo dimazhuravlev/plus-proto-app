@@ -863,7 +863,7 @@ struct SearchResultsView: View {
     private func labelTrailing(_ kind: SearchHit.Kind) -> CGFloat {
         switch kind {
         case .artist: 0
-        case .track, .album, .playlist, .shelf: Layout.labelTrailing
+        case .track, .album, .playlist, .shelf, .station: Layout.labelTrailing
         case .movie, .book, .director, .writer, .actor, .series, .serial: Layout.size.posterLabelTrailing
         }
     }
@@ -873,7 +873,7 @@ struct SearchResultsView: View {
     /// вровень с книгами (макет пользователя 2026-10-03).
     private func coverHeight(_ kind: SearchHit.Kind) -> CGFloat {
         switch kind {
-        case .track, .album, .artist, .playlist, .shelf: Layout.card
+        case .track, .album, .artist, .playlist, .shelf, .station: Layout.card
         case .movie, .book, .director, .actor, .series, .serial: Layout.card / Layout.posterAspect
         case .writer: Layout.bookCoverHeight
         }

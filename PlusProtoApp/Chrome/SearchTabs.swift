@@ -103,7 +103,11 @@ struct SearchTabRows: View {
         isFirst: Bool,
         zooms: Bool
     ) -> some View {
-        if kind == .music {
+        if let station = hit.station {
+            // Свечение обложки — под соседними строками.
+            SearchStationRow(station: station, isFirst: isFirst)
+                .zIndex(-1)
+        } else if kind == .music {
             musicRow(hit, in: rows, isFirst: isFirst, zooms: zooms)
         } else {
             let content = SearchMediaRow(
@@ -199,7 +203,7 @@ struct SearchTabRows: View {
                 // Числа нет — автор плейлиста, как прежде.
                 parts.append(CaptionPart(text: hit.subtitle, truncates: true))
             }
-        case .movie, .book, .director, .writer, .actor, .series, .serial, .shelf:
+        case .movie, .book, .director, .writer, .actor, .series, .serial, .shelf, .station:
             break
         }
         return parts
@@ -257,7 +261,7 @@ struct SearchTabRows: View {
         case .actor:
             let title = hit.subtitle.isEmpty ? "Актёр" : hit.subtitle
             return role(title, works: results.personCounts[hit.id], one: "фильм", few: "фильма", many: "фильмов")
-        case .track, .album, .artist, .playlist:
+        case .track, .album, .artist, .playlist, .station:
             return musicCaption(hit)
         }
     }
@@ -285,7 +289,7 @@ struct SearchTabRows: View {
             }
         case .series, .serial, .shelf:
             return .add(isOn: isLiked(hit)) { toggleLike(hit) }
-        case .track, .album, .artist, .playlist, .director, .writer, .actor:
+        case .track, .album, .artist, .playlist, .director, .writer, .actor, .station:
             return nil
         }
     }
@@ -494,7 +498,7 @@ private struct SearchMediaCover: View {
     private var height: CGFloat {
         switch hit.kind {
         case .movie, .director, .actor: SearchMediaLayout.posterHeight
-        case .track, .album, .artist, .playlist, .book, .writer, .series, .serial, .shelf: SearchMediaLayout.cover
+        case .track, .album, .artist, .playlist, .book, .writer, .series, .serial, .shelf, .station: SearchMediaLayout.cover
         }
     }
 
@@ -502,7 +506,7 @@ private struct SearchMediaCover: View {
         switch hit.kind {
         case .writer, .artist:
             AnyShape(Circle())
-        case .track, .album, .playlist, .movie, .book, .director, .actor, .series, .serial, .shelf:
+        case .track, .album, .playlist, .movie, .book, .director, .actor, .series, .serial, .shelf, .station:
             AnyShape(RoundedRectangle(cornerRadius: SearchMediaLayout.coverRadius, style: .continuous))
         }
     }

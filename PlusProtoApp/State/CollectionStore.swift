@@ -284,7 +284,8 @@ extension CollectionItem {
             self = .playlist(id: hit.id, title: hit.title, owner: hit.subtitle, cover: hit.artwork)
         // Серия, сериал и полка выдачи — моки без экрана (`SearchHit.Kind.series`):
         // места в коллекции у них нет, «+» у них свой, локальный.
-        case .director, .writer, .actor, .series, .serial, .shelf:
+        // Станция «Моей волны» — тоже: в коллекцию её не добавляют.
+        case .director, .writer, .actor, .series, .serial, .shelf, .station:
             return nil
         }
     }

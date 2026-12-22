@@ -310,6 +310,8 @@ struct SearchMosaicView: View {
                         }
                     )
                     .transition(.opacity)
+                    // Свечение станции выходит за её кадр — под соседними карточками.
+                    .zIndex(hit.kind == .station ? -1 : 0)
                 }
                 if search.isExtendingMosaic, !items.isEmpty, revealed >= items.count {
                     ForEach(0..<MosaicLayout.tailSkeletons, id: \.self) { index in
@@ -994,7 +996,7 @@ private struct MosaicCard: View {
     private var isRound: Bool {
         switch hit.kind {
         case .artist, .writer: true
-        case .track, .album, .playlist, .movie, .book, .director, .actor, .series, .serial, .shelf: false
+        case .track, .album, .playlist, .movie, .book, .director, .actor, .series, .serial, .shelf, .station: false
         }
     }
 
@@ -1006,12 +1008,14 @@ private struct MosaicCard: View {
         case .director: "Режиссёр"
         case .writer: "Писатель"
         case .actor: "Актёр"
-        case .track, .album, .artist, .playlist, .movie, .book, .series, .serial, .shelf: ""
+        case .track, .album, .artist, .playlist, .movie, .book, .series, .serial, .shelf, .station: ""
         }
     }
 
     var body: some View {
-        if hit.kind == .track, hit.route == nil {
+        if let station = hit.station {
+            SearchStationCard(station: station)
+        } else if hit.kind == .track, hit.route == nil {
             // Трек без альбома — открывать нечего: тап включает его, как play (решение
             // пользователя 2026-11-02).
             Button { play(hit) } label: { content }
@@ -1102,18 +1106,30 @@ private struct MosaicCard: View {
     /// Квадрат у музыки, исполнителя и автора; постер 2:3 у кино и его персон.
     private var coverHeight: CGFloat {
         switch hit.kind {
-        case .track, .album, .artist, .playlist, .writer, .shelf: MosaicLayout.card
+        case .track, .album, .artist, .playlist, .writer, .shelf, .station: MosaicLayout.card
         case .movie, .book, .director, .actor, .series, .serial: MosaicLayout.card / MosaicLayout.posterAspect
         }
     }
 
     private var label: some View {
-        VStack(alignment: isRound ? .center : .leading, spacing: 0) {
-            Text(hit.title)
+        MosaicCardLabel(title: hit.title, caption: caption, isCentered: isRound)
+    }
+}
+
+/// Подпись карточки сетки: название до двух строк и строка под ним. Общая у `MosaicCard`
+/// и станции «Моей волны» (`SearchStationCard`).
+struct MosaicCardLabel: View {
+    let title: String
+    let caption: String
+    let isCentered: Bool
+
+    var body: some View {
+        VStack(alignment: isCentered ? .center : .leading, spacing: 0) {
+            Text(title)
                 .plusText(.textS, .medium)
                 .foregroundStyle(Color.fillOne)
                 .lineLimit(2)
-                .multilineTextAlignment(isRound ? .center : .leading)
+                .multilineTextAlignment(isCentered ? .center : .leading)
 
             if !caption.isEmpty {
                 Text(caption)
@@ -1125,7 +1141,7 @@ private struct MosaicCard: View {
         // Своей высоты: в сетке подпись не держит общую рамку, как в карусели, —
         // карточка кончается там, где кончился текст (16, 32 или 48, как в макете).
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: isRound ? .center : .leading)
+        .frame(maxWidth: .infinity, alignment: isCentered ? .center : .leading)
     }
 }
 

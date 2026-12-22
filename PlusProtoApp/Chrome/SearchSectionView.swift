@@ -542,6 +542,7 @@ struct SearchListRow: View {
         case .series: "Серия"
         case .serial: "Сериал"
         case .shelf: "Полка"
+        case .station: "Моя волна"
         }
     }
 
