@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// Константы показа миниатюры на табе «Моё».
+/// Константы показа обложки на табе «Моё».
 enum CollectionTabPeekConfig {
-    /// Сколько миниатюра держится на табе после того, как встала (задача 10: 2 с).
+    /// Сколько обложка держится на табе после того, как встала (задача 10: 2 с).
     static let hold: Duration = .seconds(2)
     /// Сколько ждём обложку, прежде чем сдаться: нет картинки к этому сроку — пика нет.
     static let warmupLimit: Duration = .seconds(1)
 }
 
-/// Миниатюра добавленной сущности вместо сердца на табе «Моё».
+/// Обложка добавленной сущности вместо тайла с сердцем на табе «Моё».
 ///
 /// Состояние живёт в общем объекте, а не в `@State`/`.task` вью: таббар существует в
 /// нескольких копиях (`BottomChrome` корня и каждый `CoveredEntityScreen` без
@@ -23,9 +23,9 @@ enum CollectionTabPeekConfig {
 final class CollectionTabPeek {
     static let shared = CollectionTabPeek()
 
-    /// Что показано сейчас. `nil` — на табе сердце.
+    /// Что показано сейчас. `nil` — на табе тайл с сердцем.
     private(set) var item: CollectionItem?
-    /// Последняя показанная сущность — остаётся и после ухода пика: уходящая миниатюра
+    /// Последняя показанная сущность — остаётся и после ухода пика: уходящая обложка
     /// гаснет вместе со своей картинкой, а не пустой формой.
     private(set) var displayed: CollectionItem?
 
@@ -62,7 +62,7 @@ final class CollectionTabPeek {
         let mine = token
         Task { @MainActor [weak self] in
             // Прогрев: без него `ArtworkImage` на холодной картинке рисует скелетон, и
-            // серая вспышка вставала бы в тайл вместо обложки.
+            // серая вспышка вставала бы на место тайла вместо обложки.
             guard let self else { return }
             let isReady = await Self.warmed(item.artwork)
             guard self.token == mine else { return }

@@ -11,6 +11,10 @@ struct DebugGeneralControls: View {
     @AppStorage(ChromeGlass.dimKey) private var glassDim = ChromeGlass.defaultDim
     /// Белая иконка активного таба без свечения — ключ `tabActiveWhite` (`TabStyleDebug`).
     @AppStorage(TabStyleDebug.whiteActiveKey) private var whiteActiveTab = false
+    /// Табы без подписей с иконками крупнее — ключ `tabLabelsHidden` (`TabStyleDebug`).
+    @AppStorage(TabStyleDebug.labelsHiddenKey) private var tabLabelsHidden = TabStyleDebug.labelsHiddenDefault
+    /// Таббар с линзой Liquid Glass вместо плиток — ключ `tabLiquidGlass` (`TabStyleDebug`).
+    @AppStorage(TabStyleDebug.liquidGlassKey) private var tabLiquidGlass = TabStyleDebug.liquidGlassDefault
     /// Голова Люмена в поле поиска вместо навигации «Главной» — ключ `lumenInSearch` (`LumenDebug`).
     @AppStorage(LumenDebug.inSearchKey) private var lumenInSearch = false
     /// Подсказка порядка блоков «Моего» в каждой сессии, а не один раз — ключ
@@ -39,6 +43,8 @@ struct DebugGeneralControls: View {
         /// Колонка кегля между «−» и «+» — под три цифры, кнопки не ездят
         static let headlineValueWidth: CGFloat = 36
         static let headlineButtonGap: CGFloat = 4
+        /// Второй островок той же секции — под подписью первого
+        static let islandGap: CGFloat = 16
         /// Сброс кеглей — под островком, на 12 ниже
         static let resetTop: CGFloat = 12
     }
@@ -91,12 +97,32 @@ struct DebugGeneralControls: View {
             note("Затемнение под стеклом таббара, action bar, тостов и кнопок навбаров")
 
             title("Таббар", top: Layout.sectionGap)
+            // Нет системной линзы (другая iOS) — включать нечего.
+            if LiquidLens.isAvailable {
+                toggleIsland(
+                    "Liquid Glass",
+                    isOn: $tabLiquidGlass,
+                    accessibility: "Таббар с линзой Liquid Glass"
+                )
+                note("Иконки без плиток, под активной серый квадрат. Под пальцем и при смене таба он становится стеклом")
+                    .padding(.bottom, Layout.islandGap)
+            }
             toggleIsland(
-                "Активный таб без свечения",
-                isOn: $whiteActiveTab,
-                accessibility: "Активный таб: белая иконка без свечения"
+                "Табы без подписей",
+                isOn: $tabLabelsHidden,
+                accessibility: "Табы без подписей"
             )
-            note("Белая иконка активного таба вместо фиолетового свечения")
+            note("Иконки крупнее, высота таббара и место action bar прежние")
+            // У линзы активная иконка белая всегда — переключать нечего.
+            if !(tabLiquidGlass && LiquidLens.isAvailable) {
+                toggleIsland(
+                    "Активный таб без свечения",
+                    isOn: $whiteActiveTab,
+                    accessibility: "Активный таб: белая иконка без свечения"
+                )
+                .padding(.top, Layout.islandGap)
+                note("Белая иконка активного таба вместо фиолетового свечения")
+            }
 
             title("Люмен", top: Layout.sectionGap)
             toggleIsland(

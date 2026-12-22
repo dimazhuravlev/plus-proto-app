@@ -129,13 +129,15 @@ extension View {
     /// Тайл иконки таба 40×40 r14 — figma-tabbar §5. В макете (`2004:9375` / `2004:9387`) это
     /// плоская заливка white 10 % без блюра; решением пользователя 2026-10-10 тайл — то же
     /// стекло хрома, что у остального хрома (блюр 35, затемнение). Свой остался бордер:
-    /// white 4 % (неактивный) / 6 % × 0.733pt (активный).
+    /// white 4 % (неактивный) / 6 % × 0.733pt (активный). Скругление меняет только вариант
+    /// без подписей, где тайл крупнее (`TabStyleDebug.labelsHiddenKey`).
     func glassIconTile(
+        cornerRadius: CGFloat = PlusRadius.iconTile,
         border: Color = .white.opacity(0.04),
         borderWidth: CGFloat = PlusMetrics.hairline
     ) -> some View {
         chromeGlass(
-            RoundedRectangle(cornerRadius: PlusRadius.iconTile, style: .continuous),
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
             border: border,
             borderWidth: borderWidth
         )

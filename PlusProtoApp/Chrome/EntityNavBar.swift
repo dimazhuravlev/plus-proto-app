@@ -20,11 +20,13 @@ enum EntityNavBarMotion {
     /// направленным и не спорило с самим скроллом.
     static let entityRise: CGFloat = 8
 
-    /// Множитель затемнения подложки. Градиент таббара в пике даёт чёрный 0.90 —
+    /// Множитель затемнения подложки. Градиент в пике даёт чёрный 0.90 —
     /// это уже сплошная плашка, а под баром контент должен угадываться.
     /// Глобального `TopScrim` поверх бара больше нет (2026-10-03): подложка — единственный
     /// слой затемнения и блюра у экранов со своим навбаром.
     static let backdropTint: Double = 0.8
+    /// Пик самого градиента — макетный; у таббара он теперь свой (`tabBarUnderlayPeak`).
+    static let backdropPeak: Double = 0.90
 }
 
 /// Пороги появления — параметр компонента, а не константа: они зависят от высоты
@@ -208,7 +210,7 @@ struct NavBarBackdrop: View {
             // Тот же 16-стоповый сглаженный чёрный, что под таббаром: двух стопов
             // на 120pt мало — на градиенте виден банд, ради этого стопы и заведены.
             // Переворачиваем по вертикали, потому что у него зашит startPoint .bottom.
-            PlusGradient.tabBarUnderlay
+            PlusGradient.bottomUnderlay(peak: EntityNavBarMotion.backdropPeak)
                 .scaleEffect(y: -1)
                 .opacity(EntityNavBarMotion.backdropTint)
         }

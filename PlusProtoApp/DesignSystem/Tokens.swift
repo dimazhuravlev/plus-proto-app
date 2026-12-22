@@ -257,8 +257,8 @@ enum PlusGradient {
         (0.2356, 0.7188), (0.1567, 0.7950), (0.0778, 0.8877), (0.0000, 1.0000),
     ]
 
-    /// Подложка таббара — исходная глубина макета.
-    static let tabBarUnderlayPeak: Double = 0.90
+    /// Подложка таббара — 80 % (правка пользователя 2026-12-22, в макете 90).
+    static let tabBarUnderlayPeak: Double = 0.80
     static let tabBarUnderlay = bottomUnderlay(peak: tabBarUnderlayPeak)
 
     /// Заливка глифа активного таба — диагональный градиент слева-сверху вниз-вправо

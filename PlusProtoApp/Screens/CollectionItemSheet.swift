@@ -175,15 +175,17 @@ enum CollectionItemSheet {
             }
         }
 
-        /// «Нравится» — «+», у отмеченного галочка в акценте (при прежних иконках — сердце
-        /// и залитое сердце, `CollectionIconStyle`); тап снимает отметку.
+        /// Отметка «Любимого»: «+ Добавить в любимое», у отмеченного «✓ Сохранили в любимом»
+        /// с галочкой в акценте (тексты пользователя 2026-11-10: «Нравится» при «+» читалось
+        /// оценкой, а не добавлением). При прежних иконках (`CollectionIconStyle`) — «Нравится»
+        /// с сердцем и залитым сердцем. Тап снимает отметку.
         private var like: ActionSheetItem {
             let item = item, collection = collection
             let isLiked = collection.isFavorite(item.id)
             let isPlus = CollectionIconStyle.current == .plus
             return ActionSheetItem(
                 icon: isLiked ? (isPlus ? "iconDone" : "iconLiked") : (isPlus ? "iconAdd" : "iconLove"),
-                title: "Нравится",
+                title: isPlus ? (isLiked ? "Сохранили в любимом" : "Добавить в любимое") : "Нравится",
                 iconColor: isLiked ? .accentPrimary : .fillOne
             ) {
                 collection.setFavorite(item, !isLiked)

@@ -35,6 +35,10 @@ struct SearchHit: Identifiable, Hashable, Codable {
         /// книг, название — запрос (`SearchState.withBookMocks`). Своего экрана нет, как
         /// у серии. Карточка — квадрат с мозаикой обложек 2×2 (`ShelfCollage`).
         case shelf
+        /// Станция «Моей волны» (задача пользователя 2026-12-22) — по одной на выдачу сеткой,
+        /// запросом не найдена (`SearchState.withStation`). Своего экрана нет: тап включает
+        /// волну, в историю не пишется. Карточка — `SearchStationCard`.
+        case station
 
         /// Круглая миниатюра только у исполнителя — как у аватара в мини-плеере.
         var isRoundArtwork: Bool { self == .artist }
@@ -84,6 +88,27 @@ struct SearchHit: Identifiable, Hashable, Codable {
     var collage: [ArtworkSource]? = nil
     /// Сколько книг на полке — подпись «Полка · 8 книг».
     var bookCount: Int? = nil
+}
+
+extension SearchHit {
+    private static let stationPrefix = "station-"
+
+    init(station: VibePromoStation) {
+        self.init(
+            id: Self.stationPrefix + station.id,
+            kind: .station,
+            title: station.name,
+            subtitle: "Моя волна",
+            artwork: station.artwork,
+            route: nil
+        )
+    }
+
+    /// Станция карточки — по id из набора микс-карусели.
+    var station: VibePromoStation? {
+        guard kind == .station else { return nil }
+        return VibePromoStation.all.first { Self.stationPrefix + $0.id == id }
+    }
 }
 
 extension Array where Element == SearchHit {

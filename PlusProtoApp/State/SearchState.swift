@@ -588,7 +588,7 @@ final class SearchState {
             music: musicHits,
             movies: movieHits,
             books: bookHits,
-            mixed: Self.mixed(mosaicByKind, for: text),
+            mixed: withStation(Self.mixed(mosaicByKind, for: text), for: text, at: Self.stationPlaceInGrid),
             status: status
         )
         // Выдачу без опоздавшего или упавшего сервиса не кэшируем: повторный ввод того же
@@ -1124,7 +1124,7 @@ final class SearchState {
         // Сервис ответил обзору пустой выдачей — не будет её и в полной: таб пуст сразу,
         // без запросов. Опоздавший и упавший — запрашиваются заново (PRD общего поиска).
         if let shown, shown.text == text, shown.status[kind] == .answered,
-           !shown.mixed.contains(where: { $0.kind.domain == kind }) {
+           !shown.mixed.contains(where: { $0.kind.domain == kind && $0.kind != .station }) {
             let empty = TabResults.empty(kind, text, revision: nextRevision())
             tabCache[key] = empty
             showTab(empty)
@@ -1189,7 +1189,8 @@ final class SearchState {
         }
         switch kind {
         case .music:
-            let hits = await Self.withAlbumYears(base.hits)
+            // Станция — та же, что у этого запроса в сетке «Всё»; на чипсах её нет.
+            let hits = withStation(await Self.withAlbumYears(base.hits), for: text, at: Self.stationPlaceInList)
             return TabResults(kind: kind, text: text, revision: revision, hits: hits, wizard: base.wizard, unwatchable: [], personCounts: [:])
         case .movies:
             let directors = await directors(for: base.hits, text: text)
@@ -1500,6 +1501,35 @@ final class SearchState {
         }
         return result
     }
+
+    /// Станция «Моей волны» — ровно одна в каждой непустой выдаче сеткой и в списке таба
+    /// «Музыка» (задачи пользователя 2026-12-22). Запрос её не находил, поэтому ступени
+    /// у неё нет: лучшие совпадения остаются первыми, а станция видна без скролла
+    /// (`stationPlaceInGrid`, `stationPlaceInList`). Добор станций не добавляет, в пустую
+    /// выдачу она не встаёт.
+    private func withStation(_ hits: [SearchHit], for text: String, at place: Int) -> [SearchHit] {
+        guard !hits.isEmpty else { return hits }
+        var result = hits
+        result.insert(SearchHit(station: station(for: text)), at: min(place, hits.count))
+        return result
+    }
+
+    /// Станции по кругу, перемешанные на запуск: у соседних запросов — разные, у того же
+    /// запроса, собранного заново, — та же.
+    private func station(for text: String) -> VibePromoStation {
+        if let known = stationByText[text] { return known }
+        let next = stations[stationByText.count % stations.count]
+        stationByText[text] = next
+        return next
+    }
+
+    /// В сетке — четвёртая, сразу за первым рядом.
+    private static let stationPlaceInGrid = 3
+    /// В списке таба «Музыка» — третья: под карточкой исполнителя четвёртая строка
+    /// уже за баром.
+    private static let stationPlaceInList = 2
+    @ObservationIgnored private let stations = VibePromoStation.all.shuffled()
+    @ObservationIgnored private var stationByText: [String: VibePromoStation] = [:]
 
     /// Круг чередования сервисов в ступени — фиксированный (PRD), а не порядок секций
     /// каруселей (`order`).
@@ -2090,7 +2120,7 @@ extension SearchHit.Kind {
     /// Раздел выдачи, к которому относится карточка: персоны — к разделу своих работ.
     var domain: SearchState.Section.Kind {
         switch self {
-        case .track, .album, .artist, .playlist: .music
+        case .track, .album, .artist, .playlist, .station: .music
         case .movie, .director, .actor: .movies
         case .book, .writer, .series, .serial, .shelf: .books
         }

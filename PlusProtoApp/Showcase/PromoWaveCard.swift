@@ -11,7 +11,6 @@ struct PromoWaveCard: View {
     var body: some View {
         let geometry = ShowcasePromoLayout.geometry.wave
         let size = geometry.frame
-        let scale = geometry.artSize / 160
         let captionTop = geometry.captionTop
         Color.clear
             .frame(width: size.width, height: size.height)
@@ -22,10 +21,7 @@ struct PromoWaveCard: View {
                     .showcaseSwappable()
             }
             .overlay(alignment: .top) {
-                artwork
-                    .frame(width: 160, height: 160)
-                    .scaleEffect(scale)
-                    .frame(width: 160 * scale, height: 160 * scale)
+                PromoStationArtwork(station: station, size: geometry.artSize)
                     .modifier(PromoPetalBreathing(active: breathing, anchor: .center))
                     .showcaseSwappable()
                     .offset(y: geometry.artOrigin.y)
@@ -61,6 +57,23 @@ struct PromoWaveCard: View {
             .plusText(.textM, .medium)
             .foregroundStyle(Color.white.opacity(0.5))
             .lineLimit(1)
+    }
+}
+
+/// Картинка станции в квадрате `size`: иллюстрация агента или фото артиста. Общая
+/// у микс-карусели и карточки станции в выдаче поиска (`SearchStationCard`).
+struct PromoStationArtwork: View {
+    /// Квадрат агента в макете; растр иллюстрации шире его на поле свечения.
+    static let base: CGFloat = 160
+
+    let station: VibePromoStation
+    let size: CGFloat
+
+    var body: some View {
+        artwork
+            .frame(width: Self.base, height: Self.base)
+            .scaleEffect(size / Self.base)
+            .frame(width: size, height: size)
     }
 
     @ViewBuilder private var artwork: some View {

@@ -1,13 +1,34 @@
 import SwiftUI
 import UIKit
 
-/// Переключатель дебаг-меню: вид активного таба (правка пользователя 2026-10-10).
-/// Хранится в `UserDefaults`; таббар живёт в нескольких копиях, `@AppStorage` в `TabBarItem`
-/// подхватывает значение везде.
+/// Переключатели дебаг-меню: вид табов. Хранятся в `UserDefaults`; таббар живёт в нескольких
+/// копиях, `@AppStorage` в `TabBarItem` подхватывает значение везде.
 enum TabStyleDebug {
     /// Включён — глиф активного таба чисто белый (`fillOne`), без градиента и без свечения под
-    /// тайлом. Выключен (по умолчанию) — макетный вид.
+    /// тайлом. Выключен (по умолчанию) — макетный вид. Правка пользователя 2026-10-10.
+    /// Только для плиток: в ряду с линзой активный глиф белый всегда.
     static let whiteActiveKey = "tabActiveWhite"
+
+    /// Включён — табы без подписей, на освободившемся месте тайл крупнее
+    /// (`TabBarGeometry.unlabeledScale`). Кадр кнопки, высота ряда и место action bar те же.
+    /// Выключен — макетный вид с подписями. Задача пользователя 2026-12-22.
+    static let labelsHiddenKey = "tabLabelsHidden"
+    /// По умолчанию включён — в паре с линзой (решение пользователя 2026-12-22).
+    static let labelsHiddenDefault = true
+
+    /// Во сколько раз тайл крупнее макетного 40×40 — у плиток и у линзы `LiquidTabBar`.
+    @MainActor
+    static func tileScale(labelsHidden: Bool) -> CGFloat {
+        labelsHidden ? TabBarGeometry.unlabeledScale : 1
+    }
+
+    /// Включён — вместо плиток ряд иконок с системной линзой Liquid Glass (`LiquidTabBar`):
+    /// в покое под активной серая плитка, под пальцем и на смене таба она поднимается
+    /// в стекло. Выключен — плитки, они же без системной линзы (`LiquidLens.isAvailable`).
+    /// Задача пользователя 2026-12-22.
+    static let liquidGlassKey = "tabLiquidGlass"
+    /// По умолчанию включён (решение пользователя 2026-12-22).
+    static let liquidGlassDefault = true
 }
 
 /// Тайминги и отдача таббара.
@@ -27,13 +48,23 @@ enum TabBarMotion {
     /// с табом за 0.26s: старое свечение не должно висеть, пока загорается новое.
     static let glowAppear: Animation = .smooth(duration: 0.6)
 
-    /// Хаптика тапа по табу — карта MusicPlayer (nav-chrome §11): impact medium
+    /// Смена тайла «Моего» на обложку добавленного и обратно. Тот же кросс-поп, что у иконок
+    /// (`ActionBarMotion.iconSwap`), но спокойнее: меняется вся плитка, а не глиф внутри неё,
+    /// и на глубине 0.4 с отскоком иконок она прыгала бы.
+    static let peekSwap: Animation = .spring(response: 0.35, dampingFraction: 0.75)
+    static let peekSwapScale: CGFloat = 0.7
+    /// Уходящее и приходящее в середине смены полупрозрачны оба, и сердце читалось сквозь
+    /// обложку — блюр растворяет одно в другом. Стекло тайла не блюрим: под ним живой фон.
+    static let peekSwapBlur: CGFloat = 6
+
+    /// Хаптика тапа по табу — soft, как шаг карусели «Главной» (правка пользователя
+    /// 2026-12-22: medium из MusicPlayer был тяжёлым).
     static let tapHapticIntensity: CGFloat = 0.7
 
     /// Отклик тапа по табу. Тот же — у верхних табов витрин (`ServiceTopNav`, правка
     /// пользователя 2026-10-04: «такие же, как в табах снизу»).
     @MainActor static func tapHaptic() {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: tapHapticIntensity)
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: tapHapticIntensity)
     }
 }
 
@@ -56,19 +87,18 @@ private enum TabBarGeometry {
         (0.2, 0.511, -0.204),
     ]
 
-    /// Миниатюра добавленной обложки вместо сердца на табе «Моё». Четыре инстанса
-    /// `Tab=Collection-*, State=inactive`, 32×32 (бокс сердца), миниатюра — по центру
-    /// бокса, то есть по центру тайла 40×40; бордер у всех внутрь, 0.67 белый 8 %,
-    /// у картинки такой же радиус:
+    /// Обложка добавленного на табе «Моё» встаёт вместо тайла, в его габаритах: квадрат и
+    /// круг — стороной тайла, постер и книга — его высотой (правка пользователя 2026-12-22;
+    /// прежде миниатюра 24×24 / 20×28 лежала внутри тайла). Пропорции и скругления — от тех
+    /// макетных миниатюр, в долях их высоты:
     /// - `2560:27996` Collection-album — 24×24, радиус 3 (так же рисуем трек и плейлист:
     ///   отдельных нод у них нет);
     /// - `2560:28006` Collection-artist — 24×24, круг (радиус 1000);
     /// - `2560:28002` Collection-book — 20×28, радиус 3 только справа (корешок слева прямой);
     /// - `2560:28004` Collection-movie — 20×28, радиус 3.
-    /// Макет даёт только `inactive`: у активного таба миниатюра та же, без своих значений.
-    static let peekSquareSize: CGFloat = 24
-    static let peekPosterSize = CGSize(width: 20, height: 28)
-    static let peekCornerRadius: CGFloat = 3
+    static let peekSquareRadius: CGFloat = 3.0 / 24
+    static let peekPosterRadius: CGFloat = 3.0 / 28
+    static let peekPosterAspect: CGFloat = 20.0 / 28
     static let peekBorderOpacity: Double = 0.08
     static let peekBorderWidth: CGFloat = PlusMetrics.hairline
 
@@ -95,6 +125,23 @@ private enum TabBarGeometry {
     /// Ход загорания: неактивная позиция на 3pt ниже активной, подъём едва заметен
     /// (правка пользователя 2026-08-25; раньше 4 — дельта контейнера старого свечения).
     static let sparkRise: CGFloat = 3
+
+    /// Вариант без подписей (`TabStyleDebug.labelsHiddenKey`): тайл 40 → 48, и всё его
+    /// содержимое — глиф, внутренние тени, скругление, обложка на «Моём», свечение — растёт
+    /// тем же числом. Толщина бордера прежняя. В кадре 60×62 тайл стоит по центру.
+    static let unlabeledScale: CGFloat = 1.2
+
+    /// Центр тайла от центра кнопки, когда под тайлом подпись: выше на половину
+    /// «зазор 2 + строка 14».
+    private static var labeledTileCenter: CGFloat {
+        -(PlusMetrics.tabIconLabelGap + PlusTextSize.textXS.lineHeight) / 2
+    }
+
+    /// Центр свечения от центра кнопки. Без подписи оно держится за тайл — тот же сдвиг
+    /// от его центра, в масштабе тайла, — иначе осталось бы у места, где стояла подпись.
+    static func sparkOffset(labelsHidden: Bool) -> CGFloat {
+        labelsHidden ? (sparkCenterOffset - labeledTileCenter) * unlabeledScale : sparkCenterOffset
+    }
 }
 
 /// Хит-зоны табов (правка пользователя 2026-10-05): между кнопками 60×62 — пустые
@@ -136,8 +183,42 @@ struct TabBarView: View {
     /// Чей это таббар: корня или экрана слоя фильма (`SearchNavigationSync`).
     @Environment(\.chromeLayer) private var chromeLayer
     @State private var debugPressed: AppTab?
+    @AppStorage(TabStyleDebug.liquidGlassKey) private var liquidGlass = TabStyleDebug.liquidGlassDefault
+    @AppStorage(TabStyleDebug.labelsHiddenKey) private var labelsHidden = TabStyleDebug.labelsHiddenDefault
 
-    var body: some View {
+    /// Ряд с линзой: сама вью шире ряда — от низа action bar до низа экрана, во всю ширину,
+    /// — чтобы палец ловился на той же площади, что у плиток. Высота ряда прежняя.
+    private var liquidRow: some View {
+        Color.clear
+            .overlay(alignment: .top) {
+                LiquidTabBar(
+                    activeTab: navigation.activeTab, labelsHidden: labelsHidden,
+                    isPeeking: CollectionTabPeek.shared.item != nil, onSelect: select
+                )
+                .frame(width: PlusMetrics.screenWidth, height: LiquidTabBar.height)
+                .offset(y: -PlusChromeMetrics.actionBarToTabsGap)
+            }
+            .accessibilityRepresentation {
+                HStack(spacing: 0) {
+                    ForEach(AppTab.allCases) { tab in
+                        Button(tab.title) { select(tab) }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .accessibilityAddTraits(navigation.activeTab == tab ? .isSelected : [])
+                    }
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var row: some View {
+        if liquidGlass, LiquidLens.isAvailable {
+            liquidRow
+        } else {
+            tiles
+        }
+    }
+
+    private var tiles: some View {
         HStack(spacing: 0) {
             ForEach(AppTab.allCases) { tab in
                 let hit = TabBarHitArea.insets(for: tab)
@@ -148,6 +229,8 @@ struct TabBarView: View {
                         .padding(hit.negated)
                 }
                 .buttonStyle(PressScaleButtonStyle())
+                // Имя таба — не от подписи: в варианте без подписей VoiceOver остался бы без него.
+                .accessibilityLabel(tab.title)
                 .scaleEffect(debugPressed == tab ? PressMotion.buttonScale : 1)
                 .animation(debugPressed == tab ? PressMotion.pressIn : PressMotion.release, value: debugPressed)
                 if tab != AppTab.allCases.last {
@@ -157,7 +240,11 @@ struct TabBarView: View {
         }
         .padding(.horizontal, PlusMetrics.screenMargin)
         .padding(.top, PlusChromeMetrics.tabsRowTopPadding)
-        .frame(height: PlusChromeMetrics.tabsRowHeight)
+    }
+
+    var body: some View {
+        row
+            .frame(height: PlusChromeMetrics.tabsRowHeight)
         // Страховка под зонами табов: тап в щель, которую они не накрыли, гасится здесь,
         // а не уходит в ленту под таббаром. Та же площадь — от низа бара до низа экрана.
         .background {
@@ -170,16 +257,26 @@ struct TabBarView: View {
         .task { await debugTapCycle() }
         #if DEBUG
         // `-debugCollectionPeek 1` — через 2 с лайк сид-альбома тем же путём, что тап по
-        // сердцу экрана: на табе «Моё» сердце сменяется миниатюрой. Если альбом уже в
-        // избранном, лайк сперва снимается.
+        // сердцу экрана: тайл «Моего» сменяется обложкой. Если альбом уже в избранном, лайк
+        // сперва снимается. `<вид>` — первая запись этого вида, `all` — все формы обложки
+        // по очереди: альбом, исполнитель, фильм, книга.
         .task {
-            guard UserDefaults.standard.bool(forKey: "debugCollectionPeek"), chromeLayer == nil else { return }
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
+            guard let mode = UserDefaults.standard.string(forKey: "debugCollectionPeek"), chromeLayer == nil
+            else { return }
+            let kinds: [CollectionItem.Kind] = mode == "all"
+                ? [.album, .artist, .movie, .book]
+                : [CollectionItem.Kind(rawValue: mode) ?? .album]
             let store = CollectionStore.shared
-            guard let album = store.items.first(where: { $0.kind == .album }) else { return }
-            if store.isFavorite(album.id) { store.setFavorite(album, false) }
-            store.setFavorite(album, true)
+            try? await Task.sleep(for: .seconds(2))
+            for kind in kinds {
+                guard !Task.isCancelled else { return }
+                if let item = store.items.first(where: { $0.kind == kind && $0.artwork != nil }) {
+                    if store.isFavorite(item.id) { store.setFavorite(item, false) }
+                    store.setFavorite(item, true)
+                }
+                // Показ 2 с и возврат сердца — до следующего вида.
+                try? await Task.sleep(for: .seconds(3.5))
+            }
         }
         // `-debugRetapTab <сек>` — через столько секунд тап по уже активному табу:
         // поп до корня (или скролл к началу) не проверить без тапа, а шелл не тапает.
@@ -279,21 +376,32 @@ struct TabBarView: View {
     }
 }
 
-/// Кнопка таба: тайл 40×40 r14 + лейбл 11/14, зазор 2, кадр 60×62 (figma-tabbar §2).
+/// Кнопка таба: тайл 40×40 r14 + лейбл 11/14, зазор 2, кадр 60×62 (figma-tabbar §2);
+/// без подписей (дебаг-меню) — один тайл 48×48 по центру того же кадра.
 /// Оба состояния всегда в дереве — активация меняет только прозрачности и смещение.
 private struct TabBarItem: View {
     let tab: AppTab
     let isActive: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Дебаг-переключатель: активный глиф белый, свечения нет (`TabStyleDebug`).
     @AppStorage(TabStyleDebug.whiteActiveKey) private var whiteActive = false
+    /// Дебаг-переключатель: табы без подписей, тайл крупнее (`TabStyleDebug`).
+    @AppStorage(TabStyleDebug.labelsHiddenKey) private var labelsHidden = TabStyleDebug.labelsHiddenDefault
+
+    /// Во сколько раз тайл со всем содержимым крупнее макетного 40×40.
+    private var tileScale: CGFloat {
+        TabStyleDebug.tileScale(labelsHidden: labelsHidden)
+    }
 
     var body: some View {
         VStack(spacing: PlusMetrics.tabIconLabelGap) {
-            tile
-            Text(tab.title)
-                .plusText(.textXS, .medium)
-                .foregroundStyle(isActive ? Color.fillOne : Color.fillSix)
+            TabPeekSwap(tab: tab, side: PlusMetrics.tabIconTile * tileScale) { glyphBlur in
+                tile(glyphBlur: glyphBlur)
+            }
+            if !labelsHidden {
+                Text(tab.title)
+                    .plusText(.textXS, .medium)
+                    .foregroundStyle(isActive ? Color.fillOne : Color.fillSix)
+            }
         }
         .frame(width: PlusMetrics.tabItemWidth, height: PlusMetrics.tabItemHeight)
         // Свечение — фоном, чтобы его 155pt не раздували кнопку до своей высоты.
@@ -306,72 +414,28 @@ private struct TabBarItem: View {
         .animation(TabBarMotion.activation, value: isActive)
     }
 
-    /// Заливка глифа с белыми внутренними тенями макета (`TabBarGeometry.glyphInnerShadows`),
-    /// смещение и радиус — в масштабе глифа. Глиф остаётся векторным template.
-    private func glyphFill<Base: ShapeStyle>(_ base: Base) -> AnyShapeStyle {
-        let scale = tab.glyphScale
-        let shadows = TabBarGeometry.glyphInnerShadows
-        return AnyShapeStyle(
-            base
-                .shadow(.inner(
-                    color: .white.opacity(shadows[0].opacity),
-                    radius: shadows[0].radius * scale, x: 0, y: shadows[0].y * scale
-                ))
-                .shadow(.inner(
-                    color: .white.opacity(shadows[1].opacity),
-                    radius: shadows[1].radius * scale, x: 0, y: shadows[1].y * scale
-                ))
-        )
-    }
-
-    private var tile: some View {
-        let shape = RoundedRectangle(cornerRadius: PlusRadius.iconTile, style: .continuous)
-        let glyph = tab.glyphFrame
-        // Пик читает только «Моё»: у остальных табов объект не попадает в зависимости вью.
-        let peekItem = tab == .collection ? CollectionTabPeek.shared.item : nil
-        let peeking = peekItem != nil
-        // Кросс-поп тот же, что у play/pause и сердца (`ActionBarMotion.iconSwap`);
-        // Reduce Motion — только прозрачность.
-        let peekAnimation: Animation = reduceMotion ? .easeInOut(duration: 0.2) : ActionBarMotion.iconSwap
-        let peekScale: CGFloat = reduceMotion ? 1 : ActionBarMotion.iconSwapScale
+    private func tile(glyphBlur: CGFloat) -> some View {
+        let side = PlusMetrics.tabIconTile * tileScale
+        let radius = PlusRadius.iconTile * tileScale
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let origin = tab.glyphFrame.origin
         // Один вектор на оба состояния: форма общая, меняется только заливка.
         // Позиция абсолютная — глифы в макете не центрированы и подрезаются краем тайла.
         return ZStack(alignment: .topLeading) {
             Color.clear
-            Image(tab.glyphAsset)
-                .renderingMode(.template)
-                .resizable()
-                .frame(width: glyph.size.width, height: glyph.size.height)
-                .foregroundStyle(glyphFill(PlusGradient.inactiveTabGlyph))
-                .opacity(isActive ? 0 : TabBarGeometry.inactiveGlyphOpacity)
+            TabGlyph(tab: tab, isActive: false, whiteActive: whiteActive, scale: tileScale)
+                .opacity(isActive ? 0 : 1)
                 .overlay {
-                    Image(tab.glyphAsset)
-                        .renderingMode(.template)
-                        .resizable()
-                        .frame(width: glyph.size.width, height: glyph.size.height)
-                        .foregroundStyle(whiteActive ? glyphFill(Color.fillOne) : glyphFill(PlusGradient.activeTabGlyph))
+                    TabGlyph(tab: tab, isActive: true, whiteActive: whiteActive, scale: tileScale)
                         .opacity(isActive ? 1 : 0)
                 }
-                // Сердце уступает миниатюре: прозрачность и утопление, оба слоя всегда в дереве.
-                .opacity(peeking ? 0 : 1)
-                .scaleEffect(peeking ? peekScale : 1)
-                .animation(peekAnimation, value: peekItem?.id)
-                .offset(x: glyph.origin.x, y: glyph.origin.y)
-            // Анимация — на контейнере, снаружи вставки/смены миниатюры: её транзакция
-            // и ведёт переход кроссфейда.
-            ZStack {
-                if tab == .collection, let shown = CollectionTabPeek.shared.displayed {
-                    CollectionPeekThumbnail(
-                        item: shown, isShown: peeking, hiddenScale: peekScale, reduceMotion: reduceMotion
-                    )
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(peekAnimation, value: peekItem?.id)
+                .blur(radius: glyphBlur)
+                .offset(x: origin.x * tileScale, y: origin.y * tileScale)
         }
-        .frame(width: PlusMetrics.tabIconTile, height: PlusMetrics.tabIconTile)
+        .frame(width: side, height: side)
         .clipShape(shape)
         .glassIconTile(
+            cornerRadius: radius,
             border: .white.opacity(
                 isActive ? TabBarGeometry.tileBorderOpacity.active : TabBarGeometry.tileBorderOpacity.inactive
             ),
@@ -386,8 +450,11 @@ private struct TabBarItem: View {
     private var pulse: some View {
         Image("tabSpark")
             .resizable()
-            .frame(width: TabBarGeometry.sparkSize.width, height: TabBarGeometry.sparkSize.height)
-            .offset(y: TabBarGeometry.sparkCenterOffset + (isActive ? 0 : TabBarGeometry.sparkRise))
+            .frame(
+                width: TabBarGeometry.sparkSize.width * tileScale,
+                height: TabBarGeometry.sparkSize.height * tileScale
+            )
+            .offset(y: TabBarGeometry.sparkOffset(labelsHidden: labelsHidden) + (isActive ? 0 : TabBarGeometry.sparkRise))
             // Белый активный таб (дебаг): свечение остаётся в дереве, но не видно.
             .opacity(isActive && !whiteActive ? 1 : 0)
             // Своя кривая поверх общей у кнопки: внутренняя анимация перебивает внешнюю
@@ -397,40 +464,150 @@ private struct TabBarItem: View {
     }
 }
 
-/// Миниатюра обложки в тайле «Моё»: форма и размер по виду сущности (константы и ноды —
-/// в `TabBarGeometry`). Смена сущности (`.id`) — кроссфейд двух миниатюр тем же попом,
-/// что сердце ↔ миниатюра; гаснет она так же, не снимаясь с экрана.
-private struct CollectionPeekThumbnail: View {
-    let item: CollectionItem
-    let isShown: Bool
-    let hiddenScale: CGFloat
-    let reduceMotion: Bool
+/// Глиф таба в одном из двух видов — общий у плитки и ряда с линзой (`LiquidTabBar`).
+/// `scale` — к размеру глифа в тайле 40×40.
+struct TabGlyph: View {
+    let tab: AppTab
+    let isActive: Bool
+    /// Активный глиф белый, без градиента (`TabStyleDebug.whiteActiveKey`).
+    let whiteActive: Bool
+    let scale: CGFloat
 
     var body: some View {
-        thumbnail
-            .opacity(isShown ? 1 : 0)
-            .scaleEffect(isShown ? 1 : hiddenScale)
-            .transition(reduceMotion
-                ? .opacity
-                : .scale(scale: hiddenScale).combined(with: .opacity))
-            // После `.transition`: смена `id` снимает старую миниатюру и вставляет новую
+        let size = tab.glyphFrame.size
+        Image(tab.glyphAsset)
+            .renderingMode(.template)
+            .resizable()
+            .frame(width: size.width * scale, height: size.height * scale)
+            .foregroundStyle(fill)
+            .opacity(isActive ? 1 : TabBarGeometry.inactiveGlyphOpacity)
+    }
+
+    private var fill: AnyShapeStyle {
+        guard isActive else { return shaded(PlusGradient.inactiveTabGlyph) }
+        return whiteActive ? shaded(Color.fillOne) : shaded(PlusGradient.activeTabGlyph)
+    }
+
+    /// Заливка с белыми внутренними тенями макета (`TabBarGeometry.glyphInnerShadows`),
+    /// смещение и радиус — в масштабе глифа. Глиф остаётся векторным template.
+    private func shaded<Base: ShapeStyle>(_ base: Base) -> AnyShapeStyle {
+        let scale = tab.glyphScale * scale
+        let shadows = TabBarGeometry.glyphInnerShadows
+        return AnyShapeStyle(
+            base
+                .shadow(.inner(
+                    color: .white.opacity(shadows[0].opacity),
+                    radius: shadows[0].radius * scale, x: 0, y: shadows[0].y * scale
+                ))
+                .shadow(.inner(
+                    color: .white.opacity(shadows[1].opacity),
+                    radius: shadows[1].radius * scale, x: 0, y: shadows[1].y * scale
+                ))
+        )
+    }
+}
+
+/// Иконка таба, а на «Моём» после добавления — обложка вместо неё: иконка (у плитки —
+/// со стеклом) уходит целиком, обложка встаёт в те же габариты, через 2 с всё возвращается.
+struct TabPeekSwap<Icon: View>: View {
+    let tab: AppTab
+    /// Сторона иконки — её же занимает обложка.
+    let side: CGFloat
+    /// Аргумент — блюр глифа в этот момент смены.
+    @ViewBuilder let icon: (CGFloat) -> Icon
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // Только у «Моего»: остальные табы пик не читают, и их иконка — без лишней обёртки.
+        // Масштаб, даже единичный, снимает с содержимого привязку к пикселям: «Книги» с их
+        // y = 7.5 вставали на полпикселя ниже, с мыльными кромками.
+        if tab == .collection {
+            swap
+        } else {
+            icon(0)
+        }
+    }
+
+    private var swap: some View {
+        let peekItem = CollectionTabPeek.shared.item
+        let peeking = peekItem != nil
+        // Reduce Motion — только прозрачность.
+        let animation: Animation = reduceMotion ? .easeInOut(duration: 0.2) : TabBarMotion.peekSwap
+        let hiddenScale: CGFloat = reduceMotion ? 1 : TabBarMotion.peekSwapScale
+        let hiddenBlur: CGFloat = reduceMotion ? 0 : TabBarMotion.peekSwapBlur
+        return icon(peeking ? hiddenBlur : 0)
+            .opacity(peeking ? 0 : 1)
+            .scaleEffect(peeking ? hiddenScale : 1)
+            .overlay {
+                // Анимация — на контейнере, снаружи вставки/смены обложки: её транзакция
+                // и ведёт переход кроссфейда.
+                ZStack {
+                    if let shown = CollectionTabPeek.shared.displayed {
+                        CollectionPeekCover(
+                            item: shown, isShown: peeking, side: side,
+                            hiddenScale: hiddenScale, hiddenBlur: hiddenBlur
+                        )
+                    }
+                }
+            }
+            .animation(animation, value: peekItem?.id)
+    }
+}
+
+/// Обложка добавленного на месте тайла «Моё»: форма по виду сущности, габарит — тайла
+/// (константы и ноды — в `TabBarGeometry`). Смена сущности (`.id`) — кроссфейд двух обложек
+/// тем же попом, что тайл ↔ обложка; гаснет она так же, не снимаясь с экрана.
+private struct CollectionPeekCover: View {
+    let item: CollectionItem
+    let isShown: Bool
+    /// Сторона тайла: без подписей он крупнее, и обложка вместе с ним.
+    let side: CGFloat
+    let hiddenScale: CGFloat
+    let hiddenBlur: CGFloat
+
+    var body: some View {
+        artwork
+            .modifier(presence(isShown))
+            // Первая обложка вставляется уже показанной — тем же видом, что гаснет.
+            .transition(.modifier(active: presence(false), identity: presence(true)))
+            // После `.transition`: смена `id` снимает старую обложку и вставляет новую
             // по этому переходу.
             .id(item.id)
     }
 
+    private func presence(_ isShown: Bool) -> Presence {
+        Presence(isShown: isShown, hiddenScale: hiddenScale, hiddenBlur: hiddenBlur)
+    }
+
+    /// Обложка показана или спрятана: утоплена, размыта и прозрачна.
+    private struct Presence: ViewModifier {
+        let isShown: Bool
+        let hiddenScale: CGFloat
+        let hiddenBlur: CGFloat
+
+        func body(content: Content) -> some View {
+            content
+                .blur(radius: isShown ? 0 : hiddenBlur)
+                .opacity(isShown ? 1 : 0)
+                .scaleEffect(isShown ? 1 : hiddenScale)
+        }
+    }
+
     @ViewBuilder
-    private var thumbnail: some View {
-        let radius = TabBarGeometry.peekCornerRadius
+    private var artwork: some View {
+        let square = CGSize(width: side, height: side)
+        let poster = CGSize(width: side * TabBarGeometry.peekPosterAspect, height: side)
+        let posterRadius = side * TabBarGeometry.peekPosterRadius
         switch item.kind {
         case .artist:
-            cover(Circle(), size: CGSize(width: TabBarGeometry.peekSquareSize, height: TabBarGeometry.peekSquareSize))
+            cover(Circle(), size: square)
         case .movie:
-            cover(RoundedRectangle(cornerRadius: radius, style: .continuous), size: TabBarGeometry.peekPosterSize)
+            cover(RoundedRectangle(cornerRadius: posterRadius, style: .continuous), size: poster)
         case .book:
-            // Карточка книги (`card / book`) в кадре `Collection-book` со скруглением 3.
+            // Карточка книги (`card / book`) в пропорциях `Collection-book`.
             BookFigure(
-                geometry: BookFigureGeometry(coverHeight: TabBarGeometry.peekPosterSize.height).cornerRadius(radius),
-                coverWidth: TabBarGeometry.peekPosterSize.width
+                geometry: BookFigureGeometry(coverHeight: poster.height).cornerRadius(posterRadius),
+                coverWidth: poster.width
             ) {
                 if let artwork = item.artwork {
                     // Как у всех книг — `SkeletonArtwork` (см. CLAUDE.md, «Грабли»: `ArtworkImage(...).scaledToFill()` растягивал обложку вширь).
@@ -439,8 +616,8 @@ private struct CollectionPeekThumbnail: View {
             }
         case .album, .track, .playlist:
             cover(
-                RoundedRectangle(cornerRadius: radius, style: .continuous),
-                size: CGSize(width: TabBarGeometry.peekSquareSize, height: TabBarGeometry.peekSquareSize)
+                RoundedRectangle(cornerRadius: side * TabBarGeometry.peekSquareRadius, style: .continuous),
+                size: square
             )
         }
     }
