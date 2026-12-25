@@ -715,8 +715,9 @@ private struct SearchPill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Мягкий уход клавиатуры по «Найти» (`dismissSmoothly`).
     @Environment(KeyboardObserver.self) private var keyboard
-    /// «Люмен в поиске» (дебаг-меню): голова Люмена вместо лупы и своя серия фраз.
-    @AppStorage(LumenDebug.inSearchKey) private var lumenInSearch = false
+    /// Режим поля (дебаг-меню «Поле поиска»): Люмен или Алиса вместо лупы, со своим
+    /// свечением и своей серией фраз.
+    @AppStorage(SearchFieldMode.storageKey) private var fieldMode = SearchFieldMode.defaultMode
 
     /// Натяжение резины 0…1. Живёт здесь, а не в `ActionBarState`: запись 120 раз
     /// в секунду в `@Observable` инвалидировала бы весь хром — плеер, таббар, подложку.
@@ -811,9 +812,14 @@ private struct SearchPill: View {
         // Ролями зоны больше не меняются — см. `ActionBarLayout.trailingWidth`.
         .frame(maxWidth: .infinity)
         .frame(height: PlusMetrics.actionBarHeight + stretch)
-        // Свечение Люмена — между стеклом и содержимым, капсула его обрезает (как в макете).
+        // Свечение Люмена и Алисы — между стеклом и содержимым, капсула его обрезает
+        // (как в макетах).
         .background(alignment: .topLeading) {
-            if lumenInSearch { lumenGlow }
+            switch fieldMode {
+            case .plain: EmptyView()
+            case .lumen: lumenGlow
+            case .alisa: alisaGlow
+            }
         }
         .glassPill()
         .clipShape(Capsule(style: .continuous))
@@ -1084,7 +1090,8 @@ private struct SearchPill: View {
 
     @ViewBuilder
     private var searchIcon: some View {
-        if lumenInSearch {
+        switch fieldMode {
+        case .lumen:
             // Голова Люмена 60×60 вместо лупы (макет `2777:32103`): кадр ролика — во всю
             // высоту поля от его левой кромки, центр там же, где у лупы (18 + 12 = 30).
             // Место в раскладке — бокс лупы, кадр выходит за него оверлеем: в круге 60
@@ -1095,7 +1102,21 @@ private struct SearchPill: View {
                     LumenHeadVideo()
                         .frame(width: LumenSearchLayout.head, height: LumenSearchLayout.head)
                 }
-        } else {
+        case .alisa:
+            // Иконка Алисы вместо лупы (макет `3411:36989`), цвет — как у лупы. Место
+            // в раскладке — бокс лупы, холст иконки выходит за него оверлеем, как голова
+            // Люмена: в круге 60 иконка стоит там же, где в поле.
+            Color.clear
+                .frame(width: ActionBarGeometry.searchIconBox, height: ActionBarGeometry.searchIconBox)
+                .overlay {
+                    Image("iconAlisa")
+                        .renderingMode(.template)
+                        .resizable()
+                        .frame(width: AlisaSearchLayout.iconCanvas, height: AlisaSearchLayout.iconCanvas)
+                        .foregroundStyle(Color.fillSubtitle)
+                        .offset(y: AlisaSearchLayout.iconDrop)
+                }
+        case .plain:
             Image("iconSearch")
                 .renderingMode(.template)
                 .resizable()
@@ -1104,16 +1125,30 @@ private struct SearchPill: View {
         }
     }
 
-    /// Зазор иконка → текст: у лупы 8, у Люмена текст стоит на 54 от кромки (макет).
+    /// Зазор иконка → текст: у лупы 8, у Люмена и Алисы текст стоит на 54 от кромки (макеты).
     private var iconTextGap: CGFloat {
-        lumenInSearch ? LumenSearchLayout.textGap : 8
+        switch fieldMode {
+        case .plain: 8
+        case .lumen: LumenSearchLayout.textGap
+        case .alisa: AlisaSearchLayout.textGap
+        }
     }
 
     /// Свечение под головой — растр размытого эллипса из макета (`lumenSearchGlow`,
     /// с полями под блюр), повёрнутый вокруг своего центра.
     private var lumenGlow: some View {
-        Image("lumenSearchGlow")
-            .resizable()
+        placedGlow(Image("lumenSearchGlow").resizable())
+    }
+
+    /// Свечение под иконкой Алисы — тот же эллипс на том же месте, фиолетовый.
+    private var alisaGlow: some View {
+        placedGlow(AlisaSearchGlow())
+    }
+
+    /// Место свечения в поле — одно у Люмена и Алисы (в макетах эллипс, его центр
+    /// и поворот совпадают): холст с полями под блюр, повёрнутый вокруг своего центра.
+    private func placedGlow(_ glow: some View) -> some View {
+        glow
             .frame(width: LumenSearchLayout.glowCanvas.width, height: LumenSearchLayout.glowCanvas.height)
             .rotationEffect(.degrees(LumenSearchLayout.glowRotation))
             .offset(
@@ -1161,15 +1196,24 @@ private struct SearchPill: View {
             // Пауза совпадает с гашением плейсхолдера — значит по раскладке.
             SearchPlaceholderTicker(
                 isPaused: layout.isRaised || isBrowsing,
-                phrases: lumenInSearch ? SearchPlaceholderTicker.lumenPhrases : SearchPlaceholderTicker.phrases
+                phrases: placeholderPhrases
             )
             // Другая серия — цикл и номер фразы с начала.
-            .id(lumenInSearch)
+            .id(fieldMode)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Без `clipped()`: он срезал бы 4pt хода подмены. Границу и так держит
         // капсула поля, а фразы заведомо уже доступной ширины.
         .allowsHitTesting(false)
+    }
+
+    /// Серия бегущих фраз — своя у каждого режима поля.
+    private var placeholderPhrases: [String] {
+        switch fieldMode {
+        case .plain: SearchPlaceholderTicker.phrases
+        case .lumen: SearchPlaceholderTicker.lumenPhrases
+        case .alisa: SearchPlaceholderTicker.alisaPhrases
+        }
     }
 }
 
@@ -1186,6 +1230,51 @@ private enum LumenSearchLayout {
     /// Центр эллипса и поворот — из макета.
     static let glowCenter = CGPoint(x: 64.2, y: 26.4)
     static let glowRotation: Double = -9.69
+}
+
+/// Поле поиска с Алисой — макет `3411:36977` (та же пилюля, координаты от её левой
+/// верхней кромки). Холст, центр и поворот свечения — те же, что у Люмена
+/// (`LumenSearchLayout`).
+private enum AlisaSearchLayout {
+    /// Холст иконки: в макете 45.43, округлён до целого вправо и вниз — контур на месте.
+    static let iconCanvas: CGFloat = 46
+    /// Холст стоит на (7, 8), его центр — (30, 31): на 1 ниже центра бокса лупы (30, 30).
+    static let iconDrop: CGFloat = 1
+    /// Текст — с x 54, как у Люмена: 18 поля + 24 бокса лупы + 12.
+    static let textGap: CGFloat = 12
+    /// Эллипс свечения (`3411:36978`).
+    static let glowEllipse = CGSize(width: 204.687, height: 48.933)
+    /// Прозрачность заливки эллипса.
+    static let glowOpacity: Double = 0.5
+    /// Прозрачность правого конца градиента.
+    static let glowTailOpacity: Double = 0.4
+    /// Блюр 80 панели Figma — в коде вдвое меньше (`GlassSurface.swift`).
+    static let glowBlur: CGFloat = 40
+}
+
+/// Свечение под иконкой Алисы: эллипс в линейном градиенте `#9C38FF` → `#D949F7` 40 %
+/// слева направо. Рисуем сами — размытая нода экспортируется пустой; цвета — в `body`,
+/// в пространстве палитры. Сведено в растр на холсте с полями под блюр: эллипс
+/// не меняется, а поле едет и тянется вместе с баром.
+private struct AlisaSearchGlow: View {
+    var body: some View {
+        Ellipse()
+            .fill(
+                LinearGradient(
+                    colors: [
+                        Color(hex: 0x9C38FF),
+                        Color(hex: 0xD949F7).opacity(AlisaSearchLayout.glowTailOpacity),
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .opacity(AlisaSearchLayout.glowOpacity)
+            .frame(width: AlisaSearchLayout.glowEllipse.width, height: AlisaSearchLayout.glowEllipse.height)
+            .blur(radius: AlisaSearchLayout.glowBlur)
+            .frame(width: LumenSearchLayout.glowCanvas.width, height: LumenSearchLayout.glowCanvas.height)
+            .drawingGroup()
+    }
 }
 
 /// Подмена плейсхолдера поиска.
@@ -1260,6 +1349,17 @@ private struct SearchPlaceholderTicker: View {
         "Обсудить кино",
         "Посоветовать музыку",
         "Найти книгу",
+    ]
+
+    /// С Алисой в поле — что она умеет с музыкой, кино и книгами (первая фраза —
+    /// из макета `3411:36981`, остальные выбраны пользователем 2026-12-24).
+    static let alisaPhrases = [
+        "Обсудить кино",
+        "Выбрать фильм",
+        "Изучить жанр",
+        "Вспомнить сюжет",
+        "Найти цитату",
+        "Понять концовку",
     ]
 
     @State private var activeIndex = 0

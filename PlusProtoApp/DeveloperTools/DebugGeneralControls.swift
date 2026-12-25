@@ -15,8 +15,8 @@ struct DebugGeneralControls: View {
     @AppStorage(TabStyleDebug.labelsHiddenKey) private var tabLabelsHidden = TabStyleDebug.labelsHiddenDefault
     /// Таббар с линзой Liquid Glass вместо плиток — ключ `tabLiquidGlass` (`TabStyleDebug`).
     @AppStorage(TabStyleDebug.liquidGlassKey) private var tabLiquidGlass = TabStyleDebug.liquidGlassDefault
-    /// Голова Люмена в поле поиска вместо навигации «Главной» — ключ `lumenInSearch` (`LumenDebug`).
-    @AppStorage(LumenDebug.inSearchKey) private var lumenInSearch = false
+    /// Кто в поле поиска: лупа, Люмен или Алиса — ключ `searchFieldMode` (`SearchFieldMode`).
+    @AppStorage(SearchFieldMode.storageKey) private var searchFieldMode = SearchFieldMode.defaultMode
     /// Подсказка порядка блоков «Моего» в каждой сессии, а не один раз — ключ
     /// `collectionReorderHintEverySession` (`CollectionReorderHint`).
     @AppStorage(CollectionReorderHint.everySessionKey) private var reorderHintEverySession = false
@@ -124,12 +124,9 @@ struct DebugGeneralControls: View {
                 note("Белая иконка активного таба вместо фиолетового свечения")
             }
 
-            title("Люмен", top: Layout.sectionGap)
-            toggleIsland(
-                "Люмен в поиске",
-                isOn: $lumenInSearch,
-                accessibility: "Люмен в поле поиска"
-            )
+            title("Поле поиска", top: Layout.sectionGap)
+            choiceIsland(SearchFieldMode.allCases, selection: $searchFieldMode, title: \.title)
+            note("Люмен и Алиса встают в поле вместо лупы, со свечением и своими фразами. Люмен при этом уходит из навигации «Главной»")
 
             title("Моё", top: Layout.sectionGap)
             toggleIsland(
