@@ -84,10 +84,6 @@ enum TabBarMotion {
 /// Числа таббара, которых нет в `Tokens.swift`: каждое встречается ровно здесь
 /// («токен ради единственного вызова не заводим»). Источник — figma-tabbar §2/§5/§6.
 private enum TabBarGeometry {
-    /// Общая непрозрачность неактивного глифа — `fill-opacity="0.9"` из его SVG
-    /// (макет обновлён 2026-10-12; в §5 разведки было 0.7).
-    static let inactiveGlyphOpacity: Double = 0.9
-
     /// Внутренние тени глифа — набор «service icon» `2004:9170` (глифы `2004:9175…9186`,
     /// `2004:9281/9356`, сердце `2463:79197/79223`); одни и те же у активных и неактивных.
     /// Значения — в координатах иконки 32×32, в тайле умножаются на `AppTab.glyphScale`.
@@ -501,7 +497,6 @@ struct TabGlyph: View {
             .resizable()
             .frame(width: size.width * scale, height: size.height * scale)
             .foregroundStyle(fill)
-            .opacity(isActive ? 1 : TabBarGeometry.inactiveGlyphOpacity)
     }
 
     private var fill: AnyShapeStyle {
