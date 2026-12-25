@@ -1103,9 +1103,10 @@ private struct SearchPill: View {
                         .frame(width: LumenSearchLayout.head, height: LumenSearchLayout.head)
                 }
         case .alisa:
-            // Иконка Алисы вместо лупы (макет `3411:36989`), цвет — как у лупы. Место
-            // в раскладке — бокс лупы, холст иконки выходит за него оверлеем, как голова
-            // Люмена: в круге 60 иконка стоит там же, где в поле.
+            // Иконка Алисы вместо лупы (макет `3411:36989`). Fill/Five — на 20 % светлее
+            // лупы и макета: в их Fill/Subtitle иконка на свечении была бледной (правка
+            // пользователя 2026-12-25). Место в раскладке — бокс лупы, холст иконки выходит
+            // за него оверлеем, как голова Люмена: в круге 60 иконка стоит там же, где в поле.
             Color.clear
                 .frame(width: ActionBarGeometry.searchIconBox, height: ActionBarGeometry.searchIconBox)
                 .overlay {
@@ -1113,7 +1114,7 @@ private struct SearchPill: View {
                         .renderingMode(.template)
                         .resizable()
                         .frame(width: AlisaSearchLayout.iconCanvas, height: AlisaSearchLayout.iconCanvas)
-                        .foregroundStyle(Color.fillSubtitle)
+                        .foregroundStyle(Color.fillFive)
                         .offset(y: AlisaSearchLayout.iconDrop)
                 }
         case .plain:
@@ -1196,7 +1197,8 @@ private struct SearchPill: View {
             // Пауза совпадает с гашением плейсхолдера — значит по раскладке.
             SearchPlaceholderTicker(
                 isPaused: layout.isRaised || isBrowsing,
-                phrases: placeholderPhrases
+                phrases: placeholderPhrases,
+                color: placeholderColor
             )
             // Другая серия — цикл и номер фразы с начала.
             .id(fieldMode)
@@ -1205,6 +1207,12 @@ private struct SearchPill: View {
         // Без `clipped()`: он срезал бы 4pt хода подмены. Границу и так держит
         // капсула поля, а фразы заведомо уже доступной ширины.
         .allowsHitTesting(false)
+    }
+
+    /// Цвет бегущих фраз: Fill/Seven макета поля, у Алисы — ступенью ярче, Fill/Six
+    /// (правка пользователя 2026-12-25: на фиолетовом свечении фразы читались слабо).
+    private var placeholderColor: Color {
+        fieldMode == .alisa ? .fillSix : .fillSeven
     }
 
     /// Серия бегущих фраз — своя у каждого режима поля.
@@ -1322,6 +1330,8 @@ private enum SearchPlaceholderMotion {
 private struct SearchPlaceholderTicker: View {
     var isPaused: Bool
     var phrases: [String] = Self.phrases
+    /// Цвет фраз — Fill/Seven макета поля (`8414:4804`); у Алисы свой.
+    var color: Color = .fillSeven
 
     /// Где строка находится сейчас. `.above` и `.below` — одно и то же невидимое
     /// состояние, отличаются только стороной, с которой строка входит и выходит.
@@ -1401,9 +1411,9 @@ private struct SearchPlaceholderTicker: View {
     /// будто поле думает, — хотя ничего не происходит.
     private func phrase(_ text: String) -> some View {
         Text(text + "...")
-            // Text L・18/Semibold, Fill/Seven — макет поля (`8414:4804`).
+            // Text L・18/Semibold — макет поля (`8414:4804`).
             .plusText(.textL, .semibold)
-            .foregroundStyle(Color.fillSeven)
+            .foregroundStyle(color)
             // Длинная фраза в узком поле (чип справа) не переносится на вторую строку.
             .lineLimit(1)
     }
