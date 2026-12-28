@@ -105,7 +105,7 @@ final class AgentToolbox {
             ),
             tool(
                 "get_person",
-                "Фильмография режиссёра или актёра из каталога: фильмы с годами, рейтингами и идентификаторами для карточек. Вызывай, когда спрашивают о фильмах человека: поиск по каталогу находит фильмы о нём, а не его работы. Один вызов на ответ.",
+                "Режиссёр или актёр из каталога: идентификатор его карточки и фильмография — фильмы с годами, рейтингами и идентификаторами для карточек. Вызывай, когда спрашивают о человеке или о его фильмах: поиск по каталогу находит фильмы о нём, а не его работы. Один вызов на ответ.",
                 [
                     "name": ["type": "string", "description": "Имя и фамилия по-русски"],
                     "profession": ["type": "string", "enum": ["director", "actor"]],
@@ -448,8 +448,16 @@ final class AgentToolbox {
             if let rating = Self.rating(movie.rating?.kp) { entry["rating_kinopoisk"] = rating }
             return entry
         }
+        // Карточка самого человека — экран персоны Кинопоиска: спрашивают о режиссёре,
+        // а в ответе были только его фильмы (жалоба пользователя 2026-12-28).
+        let personName = details.name ?? details.enName ?? name
+        let card = profession == "actor"
+            ? SearchHit(actor: details.id, name: personName, photo: details.photoURL, isFemale: false)
+            : SearchHit(director: details.id, name: personName, photo: details.photoURL)
+        hits[card.id] = card
         return (Self.json([
-            "name": details.name ?? details.enName ?? name,
+            "id": card.id,
+            "name": personName,
             "profession": profession,
             "films_total": showable.count,
             "films": films,

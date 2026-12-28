@@ -22,6 +22,12 @@ private enum ChatLayout {
     /// «вещь — рассказ о ней», и абзац над ней стоит дальше (24), чем от своей карточки
     /// (12), — правка пользователя 2026-12-25: раньше было наоборот, 16 и 24
     static let cardGap: CGFloat = 8
+    /// Заголовок раздела ответа: от блока над ним и до абзаца под ним. Заголовок относится
+    /// к тексту под собой и стоит к нему втрое ближе, чем к тексту над собой (правка
+    /// пользователя 2026-12-28: было 18 сверху и 30 снизу — заголовок лип к чужому
+    /// абзацу). Числа без макета.
+    static let headingTop: CGFloat = 24
+    static let headingGap: CGFloat = 8
     /// Реплика пользователя: поля текста, скругление и минимальное поле слева
     static let bubblePaddingH: CGFloat = 14
     static let bubblePaddingV: CGFloat = 10
@@ -481,12 +487,25 @@ private struct AnswerBlockView: View {
         return false
     }
 
+    private var followsHeading: Bool {
+        if case .heading = previous { return true }
+        return false
+    }
+
+    /// Абзац после карточки — рассказ о ней, после заголовка — его текст: оба вплотную.
+    private var paragraphTop: CGFloat {
+        if followsItem { return ChatLayout.noteGap }
+        if followsHeading { return ChatLayout.headingGap }
+        return ChatLayout.paragraphGap
+    }
+
     var body: some View {
         switch block {
         case .text(let text):
-            paragraph(text, color: .fillFour, top: followsItem ? ChatLayout.noteGap : ChatLayout.paragraphGap)
+            paragraph(text, color: .fillFour, top: paragraphTop)
         case .heading(let title):
-            AnswerHeading(title: title)
+            // Заголовок первым блоком ответа — без отбивки раздела: над ним только реплика.
+            AnswerHeading(title: title, top: previous == nil ? ChatLayout.paragraphGap : ChatLayout.headingTop)
         case .item(let hit):
             AnswerRows(hits: [hit], open: open, zoom: zoom)
                 .padding(.top, followsText ? ChatLayout.cardGap : 0)
@@ -496,8 +515,13 @@ private struct AnswerBlockView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(tracks) { track in
                     if let note = track.note {
-                        paragraph(note, color: .fillFour, top: ChatLayout.paragraphGap)
-                            .padding(.bottom, ChatLayout.noteGap)
+                        // Комментарий к первому треку сразу под заголовком — его текст.
+                        paragraph(
+                            note,
+                            color: .fillFour,
+                            top: followsHeading && track.id == tracks.first?.id ? ChatLayout.headingGap : ChatLayout.paragraphGap
+                        )
+                        .padding(.bottom, ChatLayout.noteGap)
                     }
                     AnswerRows(hits: [track.hit], open: open, zoom: zoom)
                 }
@@ -673,11 +697,14 @@ private struct AnswerSuggestions: View {
     }
 }
 
-/// Заголовок раздела ответа — стиль и поля шапки секции (`EntitySectionHeader`), но
+/// Заголовок раздела ответа — стиль шапки секции (`EntitySectionHeader`, Headline S), но
 /// во столько строк, сколько нужно: агент пишет заголовки фразой, и в одну строку они
 /// обрезались троеточием (правка пользователя 2026-12-28).
 private struct AnswerHeading: View {
     let title: String
+    /// Отступ от блока над заголовком. Снизу своего отступа нет — его даёт блок под ним
+    /// (`ChatLayout.headingGap` у абзаца).
+    let top: CGFloat
 
     var body: some View {
         Text(title)
@@ -685,11 +712,9 @@ private struct AnswerHeading: View {
             .foregroundStyle(Color.fillOne)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, EntitySectionLayout.headerLinePad)
             .accessibilityAddTraits(.isHeader)
-            .padding(.top, EntitySectionLayout.headerTop)
-            .padding(.bottom, EntitySectionLayout.headerBottom)
-            .padding(.horizontal, EntitySectionLayout.side)
+            .padding(.top, top)
+            .padding(.horizontal, ChatLayout.side)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
