@@ -39,4 +39,11 @@ enum APIKeys {
     /// включить «Books API» → Credentials → Create credentials → API key. Квота ~1000/сутки.
     /// Оставить пустым можно: книжный блок витрины останется моковым, остальное живое.
     static let googleBooks = ""
+
+    /// Claude API — агентский поиск (режим поля «Алиса», docs/AGENT_SEARCH.md). Заголовок
+    /// x-api-key. Ключ создаётся в Claude Console (platform.claude.com → API keys); там же
+    /// ставится месячный лимит расходов — ключ вшит в сборку, лимит страхует.
+    /// Пусто — рабочее состояние: агент отвечает заготовками (`MockAgentResponder`).
+    /// Вписать ключ во все копии этого файла — `./scripts/set-claude-key.sh`.
+    static let claude = ""
 }

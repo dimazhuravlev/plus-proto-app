@@ -16,6 +16,10 @@ enum SearchOverlayConfig {
     /// затемнение (проверено: детализация под слоем 1.77 вместо 0.11).
     /// 0.6 — правка пользователя 2026-11-07 (прежде 0.4).
     static let dim: Double = 0.6
+    /// Под лентой агентского поиска фон темнее: в ленте много текста, и он читается
+    /// поверх экрана. На 12 пунктов темнее обычного — правка пользователя 2026-12-25
+    /// («процентов на 10–15»); блюр тот же.
+    static let agentDim: Double = 0.72
     /// Одна кривая на появление и на исчезновение.
     ///
     /// Клавиатурная не годится, хотя слой и ехал по ней: у показа и у скрытия она
@@ -57,13 +61,15 @@ struct SearchOverlay: View {
     /// `BackdropBlurView` снимает эффект целиком, и под ещё видимым затемнением
     /// мигнул бы резкий экран.
     @State private var radius: CGFloat = 0
+    /// Агентский поиск — режим поля «Алиса»: под лентой чата затемнение сильнее.
+    @AppStorage(SearchFieldMode.storageKey) private var fieldMode = SearchFieldMode.defaultMode
 
     var body: some View {
         ZStack {
             BackdropBlurView(radius: radius)
             Rectangle()
                 .fill(.black)
-                .opacity(SearchOverlayConfig.dim)
+                .opacity(fieldMode.isAgent ? SearchOverlayConfig.agentDim : SearchOverlayConfig.dim)
         }
         // В покое ровно 1 — иначе блюр не работает (см. `dim`). Ноль на другом конце
         // безопасен: там слоя и не должно быть видно.

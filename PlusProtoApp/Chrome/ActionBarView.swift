@@ -313,6 +313,10 @@ struct ActionBarView: View {
     /// Текст запроса живёт в `SearchState`, а не в `@State` бара: по нему строится
     /// выдача, а её показывает отдельный слой (`SearchResultsView`).
     @Environment(SearchState.self) private var search
+    #if DEBUG
+    /// Лента агентского поиска — только для `-debugAgentSend`.
+    @Environment(SearchChat.self) private var chat
+    #endif
     @Environment(KeyboardObserver.self) private var keyboard
     @Environment(AppNavigationState.self) private var navigation
     /// Чей это бар: корня или экрана слоя фильма (см. `isLive`).
@@ -467,6 +471,32 @@ struct ActionBarView: View {
             searchFocused = true
             search.query = text
             search.rememberTyped(text)
+        }
+        .task {
+            // `-debugAgentSend <текст>` — отправить запрос в ленту агентского поиска
+            // (режим поля «Алиса»): тем же путём, что «Найти», — запрос в ленту, клавиатура
+            // вниз. Напечатать и отправить из шелла нечем. Несколько запросов через `|`
+            // идут подряд: следующий — через 2 с после конца прежнего ответа; так
+            // проверяется продолжение разговора и смена ходов в ленте.
+            guard chromeLayer == nil,
+                  let text = UserDefaults.standard.string(forKey: "debugAgentSend"), !text.isEmpty else { return }
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            searchFocused = true
+            try? await Task.sleep(for: .seconds(0.8))
+            guard !Task.isCancelled else { return }
+            for (index, query) in text.split(separator: "|").enumerated() {
+                if index > 0 {
+                    while chat.turns.last?.isFinished == false {
+                        try? await Task.sleep(for: .milliseconds(200))
+                        guard !Task.isCancelled else { return }
+                    }
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                }
+                chat.send(String(query), search: search)
+                if index == 0 { keyboard.dismissSmoothly() }
+            }
         }
         .task {
             // `-debugSearchCycle` — фокус и расфокус поля по кругу. Нужен, чтобы снять
@@ -715,6 +745,9 @@ private struct SearchPill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Мягкий уход клавиатуры по «Найти» (`dismissSmoothly`).
     @Environment(KeyboardObserver.self) private var keyboard
+    /// Агентский поиск: «Найти» отправляет запрос в ленту (`submit`).
+    @Environment(SearchChat.self) private var chat
+    @Environment(SearchState.self) private var search
     /// Режим поля (дебаг-меню «Поле поиска»): Люмен или Алиса вместо лупы, со своим
     /// свечением и своей серией фраз.
     @AppStorage(SearchFieldMode.storageKey) private var fieldMode = SearchFieldMode.defaultMode
@@ -745,6 +778,12 @@ private struct SearchPill: View {
         layout.searchIconOnly ? 0 : pull * SearchPullConfig.widthLimit
     }
 
+    /// Поиск открыт в агентском режиме — поле в фокусе или просмотр ленты (фокусная
+    /// раскладка бара): иконка Алисы в поле не показывается.
+    private var hidesAgentIcon: Bool {
+        fieldMode.isAgent && layout.isRaised
+    }
+
     var body: some View {
         // Зазоры навешены на элементы, а не заданы общим `spacing`: в компактном круге
         // контент — это 60 − 18 − 18 = 24pt, ровно бокс иконки. Общий spacing 8 не
@@ -752,7 +791,13 @@ private struct SearchPill: View {
         // лупа уезжала на 4pt влево (замер: 15.67 вместо 20.0).
         HStack(spacing: 0) {
             searchIcon
-                .padding(.trailing, layout.searchIconOnly ? 0 : iconTextGap)
+                // Агентский поиск открыт — иконки Алисы в поле нет, текст стоит от левого
+                // поля (правка пользователя 2026-12-25); снаружи, в баре экранов, она на
+                // месте. Иконка остаётся в дереве и схлопывается по ширине, как крест:
+                // гаснет и уезжает в той же транзакции бара, что поднимает поле.
+                .opacity(hidesAgentIcon ? 0 : 1)
+                .frame(width: hidesAgentIcon ? 0 : ActionBarGeometry.searchIconBox)
+                .padding(.trailing, layout.searchIconOnly || hidesAgentIcon ? 0 : iconTextGap)
 
             ZStack(alignment: .leading) {
                 if !layout.searchIconOnly {
@@ -812,13 +857,12 @@ private struct SearchPill: View {
         // Ролями зоны больше не меняются — см. `ActionBarLayout.trailingWidth`.
         .frame(maxWidth: .infinity)
         .frame(height: PlusMetrics.actionBarHeight + stretch)
-        // Свечение Люмена и Алисы — между стеклом и содержимым, капсула его обрезает
-        // (как в макетах).
+        // Свечение Люмена — между стеклом и содержимым, капсула его обрезает (как
+        // в макете). У Алисы свечения нет: убрано правкой пользователя 2026-12-25.
         .background(alignment: .topLeading) {
             switch fieldMode {
-            case .plain: EmptyView()
+            case .plain, .alisa: EmptyView()
             case .lumen: lumenGlow
-            case .alisa: alisaGlow
             }
         }
         .glassPill()
@@ -921,7 +965,7 @@ private struct SearchPill: View {
     private var focusedPlaceholderWaveDuration: Double {
         reduceMotion
             ? SearchPlaceholderMotion.focusedReducedFade
-            : SearchPlaceholderMotion.focusedWave.total(glyphs: Self.focusedPlaceholderText.count)
+            : focusedPlaceholderWaveStyle.total(glyphs: focusedPlaceholderText.count)
     }
 
     /// Свайп вверх по полю: капсула тянется как резина, на пороге открывается поиск.
@@ -1017,7 +1061,7 @@ private struct SearchPill: View {
         TextField("", text: $query)
             .focused($searchFocused)
             // Видимую подсказку рисует `focusedPlaceholder`, а VoiceOver читает её здесь.
-            .accessibilityLabel("Поиск по всему")
+            .accessibilityLabel(focusedPlaceholderText)
             .textFieldStyle(.plain)
             // Каретка — Plus/Solid One, как в макете поля (`8414:4822`; правкой
             // пользователя 2026-10-05 была фиолетовой, до того — белой).
@@ -1030,7 +1074,7 @@ private struct SearchPill: View {
             // уход перегружен в начало, и бар, едущий своей кривой, за ним отставал
             // (правка пользователя 2026-10-05). Дальше — как при любом снятом фокусе:
             // выдача в просмотре без клавиатуры.
-            .onSubmit { keyboard.dismissSmoothly() }
+            .onSubmit { submit() }
             // Без автокоррекции — и, как следствие, без строки автоподсказок
             // (QuickType): она стояла плашкой прямо под полем и отбирала у выдачи
             // полсотни пунктов (правка пользователя 2026-08-25).
@@ -1050,6 +1094,18 @@ private struct SearchPill: View {
             .mask { SearchInputFade(overflow: inputOverflow) }
             // Ширина — только для маски, раскладку она не трогает.
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { inputWidth = $0 }
+    }
+
+    /// «Найти». В агентском поиске (режим поля «Алиса») — отправка: запрос уходит ходом
+    /// в ленту, поле очищается (решения пользователя 2026-12-25). В остальных режимах —
+    /// как было: поиск уже идёт на лету, «Найти» только убирает клавиатуру. Клавиатура
+    /// в обоих случаях уходит одним и тем же мягким уходом — ответ читают без неё.
+    private func submit() {
+        if fieldMode.isAgent, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            chat.send(query, search: search)
+            query = ""
+        }
+        keyboard.dismissSmoothly()
     }
 
     /// На сколько запрос не влез в поле — только при вводе: без фокуса поле показывает
@@ -1103,18 +1159,13 @@ private struct SearchPill: View {
                         .frame(width: LumenSearchLayout.head, height: LumenSearchLayout.head)
                 }
         case .alisa:
-            // Иконка Алисы вместо лупы (макет `3411:36989`). Fill/Five — на 20 % светлее
-            // лупы и макета: в их Fill/Subtitle иконка на свечении была бледной (правка
-            // пользователя 2026-12-25). Место в раскладке — бокс лупы, холст иконки выходит
-            // за него оверлеем, как голова Люмена: в круге 60 иконка стоит там же, где в поле.
+            // Иконка Алисы вместо лупы (`AlisaIcon`, макет `3411:36989`). Место в раскладке —
+            // бокс лупы, холст иконки выходит за него оверлеем, как голова Люмена: в круге 60
+            // иконка стоит там же, где в поле.
             Color.clear
                 .frame(width: ActionBarGeometry.searchIconBox, height: ActionBarGeometry.searchIconBox)
                 .overlay {
-                    Image("iconAlisa")
-                        .renderingMode(.template)
-                        .resizable()
-                        .frame(width: AlisaSearchLayout.iconCanvas, height: AlisaSearchLayout.iconCanvas)
-                        .foregroundStyle(Color.fillFive)
+                    AlisaIcon(canvas: AlisaSearchLayout.iconCanvas)
                         .offset(y: AlisaSearchLayout.iconDrop)
                 }
         case .plain:
@@ -1138,18 +1189,8 @@ private struct SearchPill: View {
     /// Свечение под головой — растр размытого эллипса из макета (`lumenSearchGlow`,
     /// с полями под блюр), повёрнутый вокруг своего центра.
     private var lumenGlow: some View {
-        placedGlow(Image("lumenSearchGlow").resizable())
-    }
-
-    /// Свечение под иконкой Алисы — тот же эллипс на том же месте, фиолетовый.
-    private var alisaGlow: some View {
-        placedGlow(AlisaSearchGlow())
-    }
-
-    /// Место свечения в поле — одно у Люмена и Алисы (в макетах эллипс, его центр
-    /// и поворот совпадают): холст с полями под блюр, повёрнутый вокруг своего центра.
-    private func placedGlow(_ glow: some View) -> some View {
-        glow
+        Image("lumenSearchGlow")
+            .resizable()
             .frame(width: LumenSearchLayout.glowCanvas.width, height: LumenSearchLayout.glowCanvas.height)
             .rotationEffect(.degrees(LumenSearchLayout.glowRotation))
             .offset(
@@ -1170,11 +1211,11 @@ private struct SearchPill: View {
     /// Шкала волны меняется только вместе с видимостью, а та — никогда в одном апдейте
     /// с раскладкой бара, поэтому геометрию её анимация не перехватывает.
     private var focusedPlaceholder: some View {
-        Text(Self.focusedPlaceholderText)
+        Text(focusedPlaceholderText)
             .plusText(
                 .textL,
                 .semibold,
-                wave: SearchPlaceholderMotion.focusedWave,
+                wave: focusedPlaceholderWaveStyle,
                 progress: focusedPlaceholderWave,
                 reduceMotion: reduceMotion
             )
@@ -1191,6 +1232,17 @@ private struct SearchPill: View {
     }
 
     fileprivate static let focusedPlaceholderText = "Поиск по всему"
+    /// В агентском поиске поле ждёт вопроса, а не названия (текст выбран пользователем
+    /// 2026-12-25).
+    fileprivate static let agentPlaceholderText = "Спросите что угодно"
+
+    private var focusedPlaceholderText: String {
+        fieldMode.isAgent ? Self.agentPlaceholderText : Self.focusedPlaceholderText
+    }
+
+    private var focusedPlaceholderWaveStyle: HeadlineWave {
+        fieldMode.isAgent ? SearchPlaceholderMotion.agentFocusedWave : SearchPlaceholderMotion.focusedWave
+    }
 
     private var placeholderStack: some View {
         ZStack(alignment: .leading) {
@@ -1241,8 +1293,8 @@ private enum LumenSearchLayout {
 }
 
 /// Поле поиска с Алисой — макет `3411:36977` (та же пилюля, координаты от её левой
-/// верхней кромки). Холст, центр и поворот свечения — те же, что у Люмена
-/// (`LumenSearchLayout`).
+/// верхней кромки). Свечения из макета в поле нет — убрано правкой пользователя
+/// 2026-12-25.
 private enum AlisaSearchLayout {
     /// Холст иконки: в макете 45.43, округлён до целого вправо и вниз — контур на месте.
     static let iconCanvas: CGFloat = 46
@@ -1250,39 +1302,6 @@ private enum AlisaSearchLayout {
     static let iconDrop: CGFloat = 1
     /// Текст — с x 54, как у Люмена: 18 поля + 24 бокса лупы + 12.
     static let textGap: CGFloat = 12
-    /// Эллипс свечения (`3411:36978`).
-    static let glowEllipse = CGSize(width: 204.687, height: 48.933)
-    /// Прозрачность заливки эллипса.
-    static let glowOpacity: Double = 0.5
-    /// Прозрачность правого конца градиента.
-    static let glowTailOpacity: Double = 0.4
-    /// Блюр 80 панели Figma — в коде вдвое меньше (`GlassSurface.swift`).
-    static let glowBlur: CGFloat = 40
-}
-
-/// Свечение под иконкой Алисы: эллипс в линейном градиенте `#9C38FF` → `#D949F7` 40 %
-/// слева направо. Рисуем сами — размытая нода экспортируется пустой; цвета — в `body`,
-/// в пространстве палитры. Сведено в растр на холсте с полями под блюр: эллипс
-/// не меняется, а поле едет и тянется вместе с баром.
-private struct AlisaSearchGlow: View {
-    var body: some View {
-        Ellipse()
-            .fill(
-                LinearGradient(
-                    colors: [
-                        Color(hex: 0x9C38FF),
-                        Color(hex: 0xD949F7).opacity(AlisaSearchLayout.glowTailOpacity),
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-            .opacity(AlisaSearchLayout.glowOpacity)
-            .frame(width: AlisaSearchLayout.glowEllipse.width, height: AlisaSearchLayout.glowEllipse.height)
-            .blur(radius: AlisaSearchLayout.glowBlur)
-            .frame(width: LumenSearchLayout.glowCanvas.width, height: LumenSearchLayout.glowCanvas.height)
-            .drawingGroup()
-    }
 }
 
 /// Подмена плейсхолдера поиска.
@@ -1310,6 +1329,8 @@ private enum SearchPlaceholderMotion {
     /// медленнее» — было 30 и 120). Вся строка — ~0.9 с; волну попросили видимой,
     /// она ничего не блокирует и гаснет мгновенно.
     static let focusedWave = HeadlineWave.typing(SearchPill.focusedPlaceholderText, stagger: 0.045, pause: 0.16)
+    /// Та же печать для подсказки агентского поиска: паузы — по её словам.
+    static let agentFocusedWave = HeadlineWave.typing(SearchPill.agentPlaceholderText, stagger: 0.045, pause: 0.16)
     /// С «уменьшением движения» — без волны: строка проявляется целиком, прозрачностью
     /// за 250 мс (как было до волны).
     static let focusedReducedFade: Double = 0.25

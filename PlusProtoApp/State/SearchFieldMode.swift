@@ -11,7 +11,7 @@ enum SearchFieldMode: String, CaseIterable, Identifiable {
     /// Голова Люмена вместо лупы, синее свечение и разговор с ним (макет `2777:32103`);
     /// из навигации «Главной» голова уходит
     case lumen
-    /// Иконка Алисы вместо лупы, фиолетовое свечение и фразы о её умениях
+    /// Иконка Алисы вместо лупы и фразы о её умениях, без свечения
     /// (макет `3411:36977`)
     case alisa
 
@@ -23,6 +23,15 @@ enum SearchFieldMode: String, CaseIterable, Identifiable {
     static var defaultMode: SearchFieldMode {
         UserDefaults.standard.bool(forKey: legacyLumenKey) ? .lumen : .plain
     }
+
+    /// Выбранный режим — тем, кто не вью и `@AppStorage` не держит (`SearchState`).
+    static var current: SearchFieldMode {
+        UserDefaults.standard.string(forKey: storageKey).flatMap(SearchFieldMode.init(rawValue:)) ?? defaultMode
+    }
+
+    /// Агентский поиск включается вместе с полем «Алиса» (решение пользователя 2026-12-25,
+    /// docs/AGENT_SEARCH.md): один выбор в дебаг-меню — и вид поля, и лента чата на месте выдачи.
+    var isAgent: Bool { self == .alisa }
 
     var id: Self { self }
 
