@@ -419,8 +419,9 @@ struct ProfileAvatarButton: View {
 /// тот же, что у сервисных табов (`TopNavRow`): аватар стоит ровно там же.
 struct HomeTopNav: View {
     var scrollOffset: CGFloat = 0
-    /// «Люмен в поиске» (дебаг-меню): голова уходит в поле поиска, аватар остаётся на месте.
-    @AppStorage(LumenDebug.inSearchKey) private var lumenInSearch = false
+    /// Режим поля поиска «Люмен» (дебаг-меню): голова уходит в поле поиска, аватар
+    /// остаётся на месте.
+    @AppStorage(SearchFieldMode.storageKey) private var searchFieldMode = SearchFieldMode.defaultMode
     var openDevMenu: () -> Void = {}
 
     private enum Layout {
@@ -465,7 +466,7 @@ struct HomeTopNav: View {
             HStack(spacing: 0) {
                 // Видео не принимает касания; явная область нажатия покрывает весь слот.
                 // Тап открывает локальное девменю.
-                if !lumenInSearch {
+                if searchFieldMode != .lumen {
                     HomeDevMenuEntry(action: openDevMenu) {
                         Color.clear
                         .frame(width: Layout.lumenVideo, height: Layout.lumenSlotHeight)

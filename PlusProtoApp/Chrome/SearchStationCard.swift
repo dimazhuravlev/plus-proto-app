@@ -51,10 +51,48 @@ enum SearchStationCopy {
 
 // MARK: - Запуск
 
+/// Волна по обложке, пока станция играет.
+private enum SearchStationWaveConfig {
+    /// Секунды между началами волн: волна идёт `LiftWaveConfig.duration`, остальное — покой
+    /// (проба пользователя 2026-12-28: «раз в 3 секунды»).
+    static let period: Double = 3
+    /// Прозрачность свечения под иллюстрацией на гребне волны; в покое — `glowOpacity`
+    /// обложки (0.5). Свечение разгорается и гаснет вместе с каждой волной (задача
+    /// пользователя 2026-12-28: «плавно менять яркость через opacity»; при 0.8 «разница
+    /// не очень большая» — до единицы, правка пользователя того же дня).
+    static let glowPeakOpacity = 1.0
+    /// Секунды пульса свечения — дольше самой волны («удлиним время изменения прозрачности,
+    /// только у него» — правка пользователя 2026-12-28; число — проба агента): стартует
+    /// с волной, пик через секунду, когда кольцо уже ушло за обложку. Не длиннее `period`.
+    static let glowDuration: Double = 2
+}
+
+/// Пульс свечения: прозрачность — колокол sin² от фазы, как сила волны в шейдере `liftWave`.
+/// Целая фаза — покой, середина между целыми — пик. Фаза — номер волны: анимация ведёт её
+/// к следующему целому линейно, значение — функция фазы, в `@State` на кадре ничего
+/// не пишется. Новая волна посреди пульса (пауза и снова запуск) продолжает с текущего
+/// значения, без скачка — `keyframeAnimator` на этом месте начинал бы с нуля.
+private struct SearchStationGlowPulse: ViewModifier, Animatable {
+    var phase: Double
+    let rest: Double
+    let peak: Double
+
+    var animatableData: Double {
+        get { phase }
+        set { phase = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let wave = sin(.pi * phase)
+        content.opacity(rest + (peak - rest) * wave * wave)
+    }
+}
+
 /// Кнопка станции — одна на карточку сетки и строку таба. Своего экрана у станции нет:
 /// тап включает её волну, выдача остаётся на месте; повторный — пауза и снова запуск,
-/// как у станции промо. На запуске по обложке один раз идёт волна от пальца (`LiftWave`),
-/// дальше обложка неподвижна; подпись стоит всегда.
+/// как у станции промо. На запуске по обложке идёт волна от пальца (`LiftWave`) и, пока
+/// эта станция играет, повторяется из той же точки (`SearchStationWaveConfig.period`);
+/// на паузе обложка неподвижна; подпись стоит всегда.
 private struct SearchStationButton<Style: ButtonStyle, Label: View>: View {
     let station: VibePromoStation
     let coverSize: CGFloat
@@ -64,11 +102,26 @@ private struct SearchStationButton<Style: ButtonStyle, Label: View>: View {
     @ViewBuilder let label: (SearchStationCover) -> Label
 
     @Environment(ActionBarState.self) private var actionBar
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var wave = PromoPetalWave<String>(duration: LiftWaveConfig.duration)
     /// Как у остальных карточек сетки (`MosaicMotion.contentAppear`).
     @State private var isContentShown = false
 
     private var isWaveEnabled: Bool { HomePresentationSettings.shared.promoLiftWaveEnabled }
+
+    /// Играет именно эта станция, а не любая волна: станцию трек несёт с собой и на
+    /// следующий трек очереди.
+    private var isStationPlaying: Bool {
+        guard actionBar.isMusicPlaying, let music = actionBar.music, MyVibeTracks.isVibe(music.id) else { return false }
+        return music.vibeStation?.id == station.id
+    }
+
+    /// Волна повторяется, пока станция играет. «Уменьшение движения» — только вспышка
+    /// запуска, без повторов; приложение не на экране — шейдер и так выключен.
+    private var repeatsWave: Bool {
+        isWaveEnabled && isStationPlaying && !reduceMotion && scenePhase == .active
+    }
 
     var body: some View {
         Button(action: play) {
@@ -86,6 +139,22 @@ private struct SearchStationButton<Style: ButtonStyle, Label: View>: View {
         .onAppear {
             guard !isContentShown else { return }
             withAnimation(MosaicMotion.contentAppear) { isContentShown = true }
+        }
+        // Первую волну пускает тап (`play`), следующие — отсюда, раз в период от начала
+        // игры: запись в состояние раз в несколько секунд, между волнами ничего не тикает.
+        // Точка — та же, что у волны запуска: повтор читается продолжением того же касания;
+        // её нет (карточка появилась при уже играющей станции) — центр обложки.
+        .task(id: repeatsWave) {
+            guard repeatsWave else { return }
+            while true {
+                try? await Task.sleep(for: .seconds(SearchStationWaveConfig.period))
+                guard !Task.isCancelled else { return }
+                wave.launch(
+                    at: station.id,
+                    fallbackOrigin: wave.pulses[station.id]?.origin ?? CGPoint(x: coverSize / 2, y: coverSize / 2),
+                    time: ProcessInfo.processInfo.systemUptime
+                )
+            }
         }
         #if DEBUG
         // `-debugSearchStationTap 1` — тап по станции выдачи: волну из шелла не запустить;
@@ -162,15 +231,23 @@ private struct SearchStationCover: View {
             .accessibilityHidden(true)
     }
 
-    /// Сведено в растр: блюр не пересчитывается на кадрах скролла.
+    /// Сведено в растр: блюр не пересчитывается на кадрах скролла и пульса — меняется
+    /// только прозрачность готового растра. Пульс — от того же `trigger`, что волна:
+    /// стартуют одним апдейтом, свечение идёт дольше (`SearchStationGlowPulse`).
     private func glow(outset: CGFloat) -> some View {
-        Circle()
+        let trigger = pulse?.trigger ?? 0
+        return Circle()
             .fill(station.fill)
             .frame(width: size * Layout.glow, height: size * Layout.glow)
             .blur(radius: size * Layout.glowBlur)
             .frame(width: size + outset * 2, height: size + outset * 2)
             .drawingGroup()
-            .opacity(Layout.glowOpacity)
+            .modifier(SearchStationGlowPulse(
+                phase: Double(trigger),
+                rest: Layout.glowOpacity,
+                peak: SearchStationWaveConfig.glowPeakOpacity
+            ))
+            .animation(.linear(duration: SearchStationWaveConfig.glowDuration), value: trigger)
             .allowsHitTesting(false)
     }
 }

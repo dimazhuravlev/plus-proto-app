@@ -31,6 +31,8 @@ struct SearchResultsView: View {
     @AppStorage(SearchResultsStyle.storageKey) private var resultsStyle: SearchResultsStyle = SearchResultsStyle.defaultStyle
     /// Таскалка на месте пустого нулевого состояния — тумблер дебаг-меню (`TaskalkaDebug`).
     @AppStorage(TaskalkaDebug.enabledKey) private var isTaskalkaEnabled = false
+    /// Агентский поиск — режим поля «Алиса»: на месте выдачи лента чата (`SearchChatView`).
+    @AppStorage(SearchFieldMode.storageKey) private var fieldMode = SearchFieldMode.defaultMode
 
     /// Что в слое — выдача или «Искали недавно». Следует за запросом, пока поиск
     /// открыт; на закрытии замирает: «Назад» стирает запрос тем же движением, что
@@ -262,7 +264,14 @@ struct SearchResultsView: View {
 
     private var layer: some View {
         ZStack {
-            if showsResults {
+            if fieldMode.isAgent {
+                // Агентский поиск: выдача на лету не показывается — запрос отправляют,
+                // и ответ встаёт ходом в ленту. В слое всегда лента чата, и пустая тоже:
+                // «Искали недавно» — только у обычного поиска (решение пользователя
+                // 2026-12-25).
+                SearchChatView(open: open, zoom: zoom)
+                    .transition(RecentsMotion.swap)
+            } else if showsResults {
                 results
                     .transition(RecentsMotion.swap)
             } else {

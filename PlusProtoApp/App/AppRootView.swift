@@ -7,6 +7,8 @@ struct AppRootView: View {
     @State private var actionBar = ActionBarState()
     @State private var keyboard = KeyboardObserver()
     @State private var search = SearchState()
+    /// Лента агентского поиска — в корне, как и поиск: живёт до перезапуска приложения.
+    @State private var chat = SearchChat()
     /// Namespace зума экранов стека — см. `EnvironmentValues.stackZoomNamespace`.
     @Namespace private var stackZoom
     /// Каталог витрины — здесь, а не в самой витрине: `ShowcaseScreen`
@@ -187,6 +189,7 @@ struct AppRootView: View {
         .environment(actionBar)
         .environment(keyboard)
         .environment(search)
+        .environment(chat)
         .environment(catalog)
         .environment(cinema)
         .environment(books)

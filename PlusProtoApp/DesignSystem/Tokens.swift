@@ -274,9 +274,10 @@ enum PlusGradient {
         )
     }
 
-    /// Заливка глифа неактивного таба — белый с падающей прозрачностью, поверх ещё 0.9 общей непрозрачности (макет обновлён 2026-10-12)
+    /// Заливка глифа неактивного таба — белый с падающей прозрачностью. Ровнее и ярче
+    /// макета (там 50 → 25 % и поверх ещё 0.9 общей непрозрачности) — правки пользователя 2026-12-23.
     static let inactiveTabGlyph = LinearGradient(
-        colors: [.white.opacity(0.5), .white.opacity(0.25)],
+        colors: [.white.opacity(0.45), .white.opacity(0.35)],
         startPoint: .topTrailing,
         endPoint: .bottomLeading
     )

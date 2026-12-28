@@ -15,8 +15,10 @@ struct DebugGeneralControls: View {
     @AppStorage(TabStyleDebug.labelsHiddenKey) private var tabLabelsHidden = TabStyleDebug.labelsHiddenDefault
     /// Таббар с линзой Liquid Glass вместо плиток — ключ `tabLiquidGlass` (`TabStyleDebug`).
     @AppStorage(TabStyleDebug.liquidGlassKey) private var tabLiquidGlass = TabStyleDebug.liquidGlassDefault
-    /// Голова Люмена в поле поиска вместо навигации «Главной» — ключ `lumenInSearch` (`LumenDebug`).
-    @AppStorage(LumenDebug.inSearchKey) private var lumenInSearch = false
+    /// Модель агентского поиска — ключ `agentModel` (`AgentModel`).
+    @AppStorage(AgentModel.storageKey) private var agentModel = AgentModel.defaultModel
+    /// Кто в поле поиска: лупа, Люмен или Алиса — ключ `searchFieldMode` (`SearchFieldMode`).
+    @AppStorage(SearchFieldMode.storageKey) private var searchFieldMode = SearchFieldMode.defaultMode
     /// Подсказка порядка блоков «Моего» в каждой сессии, а не один раз — ключ
     /// `collectionReorderHintEverySession` (`CollectionReorderHint`).
     @AppStorage(CollectionReorderHint.everySessionKey) private var reorderHintEverySession = false
@@ -124,12 +126,15 @@ struct DebugGeneralControls: View {
                 note("Белая иконка активного таба вместо фиолетового свечения")
             }
 
-            title("Люмен", top: Layout.sectionGap)
-            toggleIsland(
-                "Люмен в поиске",
-                isOn: $lumenInSearch,
-                accessibility: "Люмен в поле поиска"
-            )
+            title("Поле поиска", top: Layout.sectionGap)
+            choiceIsland(SearchFieldMode.allCases, selection: $searchFieldMode, title: \.title)
+            note("Люмен и Алиса встают в поле вместо лупы, со своими фразами; у Люмена ещё и свечение. Люмен при этом уходит из навигации «Главной». С Алисой поиск агентский: запрос отправляется клавишей «Найти» и встаёт в ленту чата")
+
+            title("Модель агента", top: Layout.sectionGap)
+            choiceIsland(AgentModel.allCases, selection: $agentModel, title: \.title)
+            note(APIKeys.claude.isEmpty
+                ? "Ключ Claude не вписан — агент отвечает заготовками. Вписать ключ: ./scripts/set-claude-key.sh"
+                : "Кто отвечает на вопросы в агентском поиске (поле «Алиса»). Меняется на лету, со следующего вопроса")
 
             title("Моё", top: Layout.sectionGap)
             toggleIsland(

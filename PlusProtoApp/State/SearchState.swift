@@ -480,6 +480,14 @@ final class SearchState {
             reset()
             return
         }
+        // Агентский поиск: пока печатают, по ключевым словам ничего не ищем. Каждый запрос
+        // по отправке идёт агенту (решение пользователя 2026-12-28, docs/AGENT_SEARCH.md),
+        // а выдачу он берёт сам, инструментами; каждая пауза в длинной фразе тратила бы
+        // квоту Кинопоиска на мусорные запросы. В остальных режимах поля поиск идёт на лету.
+        if SearchFieldMode.current.isAgent {
+            reset()
+            return
+        }
         // Монитор сети — с первым вводом: до конца дебаунса он узнает путь.
         _ = NetworkStatus.shared
         // Новый запрос — уходящая выдача больше не нужна.
@@ -504,10 +512,19 @@ final class SearchState {
     private func run(_ text: String) async {
         let revision = nextRevision()
         armStall()
+        guard let results = await collect(text, revision: revision) else { return }
+        // Выдачу без опоздавшего или упавшего сервиса не кэшируем: повторный ввод того же
+        // запроса спросит его снова.
+        if results.isComplete { cache[text] = results }
+        publish(results)
+    }
+
+    /// Собрать выдачу запроса — без показа: её публикует `run` и забирает лента чата
+    /// (`lookup`). `nil` — задачу отменили.
+    private func collect(_ text: String, revision: Int) async -> Results? {
         // Сети нет — ни одного запроса: на месте выдачи стандартная ошибка.
         if Self.isOffline {
-            publish(.offline(text, revision: revision))
-            return
+            return .offline(text, revision: revision)
         }
         // Запросы параллельны, показ — общий: ждём все три ответа и персону, но не дольше
         // таймаута — опоздавший в выдачу не попадёт.
@@ -524,15 +541,14 @@ final class SearchState {
         let (musicAnswer, moviesAnswer, booksAnswer, personAnswer, playlistsAnswer) =
             await (music, movies, books, person, playlists)
 
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return nil }
         // Не ответил никто, и сети нет (или всё упало из-за связи) — это нет сети, а не
         // сбой сервисов. Кто-то ответил — показываем его, даже если сеть уже пропала.
         let failures = [musicAnswer.failure, moviesAnswer.failure, booksAnswer.failure]
         let nobodyAnswered = [musicAnswer.value == nil, moviesAnswer.value == nil, booksAnswer.value == nil]
             .allSatisfy { $0 }
         if nobodyAnswered, Self.isOffline || failures.allSatisfy({ $0.map(Self.isConnectivity) == true }) {
-            publish(.offline(text, revision: revision))
-            return
+            return .offline(text, revision: revision)
         }
         let status: [Section.Kind: ServiceStatus] = [
             .music: musicAnswer.status,
@@ -563,7 +579,7 @@ final class SearchState {
         // За ней — режиссёры и актёры из составов найденных фильмов, чьё имя назвал
         // запрос (задача пользователя 2026-10-31).
         let cast = await castPersons(in: movieHits, text: text, excluding: named, deadline: deadline)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return nil }
         if !cast.isEmpty {
             let leading = Self.namedPersons(in: movieHits)
             movieHits = Array((leading + cast + Array(movieHits.dropFirst(leading.count))).prefix(Self.perSection))
@@ -574,14 +590,14 @@ final class SearchState {
         // за своими работами (`creators`). Разделы — в порядке ответа сервисов, а не
         // карусельном `ranked` (`inAnswerOrder`).
         let directors = await directors(for: movieHits, text: text)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return nil }
         let playlistHits = (foundPlaylists ?? []).map(SearchHit.init(playlist:))
         let mosaicByKind: [Section.Kind: [SearchHit]] = [
             .music: fetchedMusic + playlistHits,
             .movies: Self.withCreators(directors, in: Self.inAnswerOrder(movieHits, answer: fetchedMovies)),
             .books: Self.withBookMocks(Self.withCreators(fetchedBooks.writers, in: Self.inAnswerOrder(bookHits, answer: fetchedBooks.hits)), query: text),
         ]
-        let results = Results(
+        return Results(
             text: text,
             revision: revision,
             order: order,
@@ -591,10 +607,41 @@ final class SearchState {
             mixed: withStation(Self.mixed(mosaicByKind, for: text), for: text, at: Self.stationPlaceInGrid),
             status: status
         )
-        // Выдачу без опоздавшего или упавшего сервиса не кэшируем: повторный ввод того же
-        // запроса спросит его снова.
-        if results.isComplete { cache[text] = results }
-        publish(results)
+    }
+
+    // MARK: - Выдача для ленты чата
+
+    /// Чем кончился простой запрос ленты агентского поиска.
+    enum Lookup {
+        /// Непустые разделы в порядке показа — как у выдачи каруселями
+        case sections([Section])
+        /// Ответили все сервисы, и никто ничего не нашёл
+        case empty
+        case offline
+        /// Пусто, но кто-то из сервисов не ответил: «ничего не нашлось» было бы неправдой
+        case failed
+        case cancelled
+    }
+
+    /// Выдача простого запроса для ленты агентского поиска (`SearchChat`): те же сервисы,
+    /// ранжирование и кэш, что у выдачи на экране, но мимо её состояния — поле к отправке
+    /// уже пустое. Пока запрос печатали, обычный поиск обычно успевает собрать её в кэш.
+    func lookup(_ text: String) async -> Lookup {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let results: Results
+        if let cached = cache[text] {
+            results = cached
+        } else {
+            guard let collected = await collect(text, revision: nextRevision()) else { return .cancelled }
+            if collected.isComplete { cache[text] = collected }
+            results = collected
+        }
+        if results.isOffline { return .offline }
+        let sections = results.order
+            .map { Section(id: $0, domain: Domain(hits: results.hits($0))) }
+            .filter { !$0.domain.hits.isEmpty }
+        if sections.isEmpty { return results.isComplete ? .empty : .failed }
+        return .sections(sections)
     }
 
     /// Показать собранную выдачу. Одно присваивание — один кадр: все блоки появляются
@@ -2129,7 +2176,9 @@ extension SearchHit.Kind {
 
 // MARK: - Мапперы доменов
 
-private extension SearchHit {
+// Не `private`: теми же мапперами собирает карточки агентский поиск (`AgentSearch/`) —
+// второй копии у них быть не должно.
+extension SearchHit {
     init(track: DeezerTrackHit) {
         self.init(
             id: "track-\(track.id)",
